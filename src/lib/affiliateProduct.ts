@@ -100,7 +100,7 @@ function normalizedPrice(value: unknown): number | null {
   if (value === null || value === undefined) return null;
   return typeof value === "number" &&
     Number.isFinite(value) &&
-    value >= 0 &&
+    value > 0 &&
     value <= MAX_PRICE
     ? value
     : null;

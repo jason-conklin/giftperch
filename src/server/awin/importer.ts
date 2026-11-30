@@ -7,6 +7,7 @@ import {
   type AffiliateProduct,
   type AffiliateProductImportRepository,
   type AwinImportContext,
+  type AwinFeedObservation,
   type FeedInspection,
   type ImportStats,
 } from "./types";
@@ -44,6 +45,7 @@ export async function runAwinProductImport(options: {
   batchSize?: number;
   minimumValidProducts?: number;
   normalizeProduct?: AwinProductNormalizer;
+  observation?: AwinFeedObservation;
 }): Promise<{ importId: string; activatedProducts: number; stats: ImportStats }> {
   const advertiser = assertAwinImportContext(
     options.context,
@@ -79,6 +81,7 @@ export async function runAwinProductImport(options: {
   const importId = await options.repository.beginImport(
     options.context,
     minimumValidProducts,
+    options.observation,
   );
   let batch: AffiliateProduct[] = [];
 

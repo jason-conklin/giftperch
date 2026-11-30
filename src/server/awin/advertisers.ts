@@ -21,6 +21,10 @@ export type AwinMatchingPolicy =
   | "hula-daddy-coffee"
   | "coziwow-pets"
   | "giftlab-personalized"
+  | "stila-beauty"
+  | "billion-dollar-beauty"
+  | "outin-coffee"
+  | "select-brands-kitchen"
   | "standard";
 
 export type AwinAdvertiserConfig = {
@@ -68,6 +72,12 @@ export const AWIN_APPROVED_ADVERTISERS = [
   { advertiserId: "78182", displayName: "TideWe" },
   { advertiserId: "129497", displayName: "GRABO" },
   { advertiserId: "122512", displayName: "Sunaofe US" },
+  { advertiserId: "119085", displayName: "Smallable US" },
+  { advertiserId: "122936", displayName: "Select Brands (US)" },
+  { advertiserId: "116637", displayName: "Stila (US)" },
+  { advertiserId: "36144", displayName: "OutIn" },
+  { advertiserId: "22999", displayName: "Billion Dollar Beauty (US)" },
+  { advertiserId: "24836", displayName: "Zupapa (US)" },
 ] as const;
 
 const APPROVED_AWIN_ADVERTISER_IDS = new Set<string>(
@@ -354,6 +364,54 @@ export const AWIN_ADVERTISERS = [
     matchingPolicy: "magicshine-cycling",
     importSafeguards: {
       minimumValidProducts: 6_000,
+    },
+  },
+  {
+    key: "stila",
+    advertiserId: "116637",
+    displayName: "Stila (US)",
+    locale: "en_US",
+    importEnabled: true,
+    recommendationEnabled: true,
+    matchingPolicy: "stila-beauty",
+    importSafeguards: {
+      minimumValidProducts: 220,
+    },
+  },
+  {
+    key: "outin",
+    advertiserId: "36144",
+    displayName: "OutIn",
+    locale: "en_US",
+    importEnabled: true,
+    recommendationEnabled: true,
+    matchingPolicy: "outin-coffee",
+    importSafeguards: {
+      minimumValidProducts: 150,
+    },
+  },
+  {
+    key: "select-brands",
+    advertiserId: "122936",
+    displayName: "Select Brands (US)",
+    locale: "en_US",
+    importEnabled: true,
+    recommendationEnabled: true,
+    matchingPolicy: "select-brands-kitchen",
+    importSafeguards: {
+      minimumValidProducts: 180,
+    },
+  },
+  {
+    key: "billion-dollar-beauty",
+    advertiserId: "22999",
+    displayName: "Billion Dollar Beauty (US)",
+    locale: "en_US",
+    importEnabled: true,
+    recommendationEnabled: true,
+    matchingPolicy: "billion-dollar-beauty",
+    importSafeguards: {
+      minimumValidProducts: 200,
     },
   },
   {

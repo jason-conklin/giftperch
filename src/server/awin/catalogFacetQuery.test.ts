@@ -68,3 +68,17 @@ test("uses a bounded stable retrieval seed", () => {
   assert.equal(first, catalogRetrievalSelectionSeed(["Fishing reel"], facets));
   assert.ok(first.length < 2_000);
 });
+
+test("retrieves beauty, coffee equipment, and kitchen appliance facets", () => {
+  const beauty = deriveCatalogRetrievalFacets(["Beauty enthusiast who likes makeup"]);
+  assert.ok(beauty.includes("makeup"));
+  assert.ok(beauty.includes("beauty_gift_set"));
+
+  const coffee = deriveCatalogRetrievalFacets(["Traveler who loves portable espresso"]);
+  assert.ok(coffee.includes("espresso"));
+  assert.ok(coffee.includes("coffee_grinder"));
+
+  const kitchen = deriveCatalogRetrievalFacets(["Baking enthusiast who makes waffles"]);
+  assert.ok(kitchen.includes("baking"));
+  assert.ok(kitchen.includes("kitchen_appliance"));
+});

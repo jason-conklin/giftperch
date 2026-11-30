@@ -146,6 +146,36 @@ const rockbros: AwinAdvertiserConfig = {
   matchingPolicy: "magicshine-cycling",
 };
 
+const stila: AwinAdvertiserConfig = {
+  key: "stila",
+  advertiserId: "116637",
+  displayName: "Stila (US)",
+  locale: "en_US",
+  importEnabled: true,
+  recommendationEnabled: true,
+  matchingPolicy: "stila-beauty",
+};
+
+const outin: AwinAdvertiserConfig = {
+  key: "outin",
+  advertiserId: "36144",
+  displayName: "OutIn",
+  locale: "en_US",
+  importEnabled: true,
+  recommendationEnabled: true,
+  matchingPolicy: "outin-coffee",
+};
+
+const selectBrands: AwinAdvertiserConfig = {
+  key: "select-brands",
+  advertiserId: "122936",
+  displayName: "Select Brands (US)",
+  locale: "en_US",
+  importEnabled: true,
+  recommendationEnabled: true,
+  matchingPolicy: "select-brands-kitchen",
+};
+
 function loveIsARoseProduct(
   title: string,
   id: string,
@@ -173,6 +203,91 @@ test("selects a strong relevant in-stock Awin product", () => {
   assert.equal(match?.merchant, "Piscifun");
   assert.equal(match?.productTitle, "Piscifun Carbon X Fishing Reel");
   assert.equal(match?.price, 59.99);
+});
+
+test("beauty matching prefers broadly suitable products without a shade request", () => {
+  const mascara = advertiserProduct("116637", "Stila (US)", {
+    externalProductId: "mascara",
+    title: "HUGE Extreme Lash Mascara",
+    description: "A volumizing eye makeup essential.",
+    price: 24,
+  });
+  const foundation = advertiserProduct("116637", "Stila (US)", {
+    externalProductId: "foundation-tan",
+    title: "Stay All Day Foundation - Tan",
+    description: "Complexion makeup in a specific shade.",
+    price: 38,
+  });
+  const generic = findBestAwinProductMatch({
+    suggestion: { title: "Makeup beauty gift", price_min: 20, price_max: 50 },
+    products: [foundation, mascara],
+    advertiserRegistry: [stila],
+  });
+  const explicitShade = findBestAwinProductMatch({
+    suggestion: { title: "Red lipstick makeup shade", price_max: 40 },
+    products: [advertiserProduct("116637", "Stila (US)", {
+      externalProductId: "lip-red",
+      title: "Color Balm Lipstick - Red",
+      price: 28,
+    })],
+    advertiserRegistry: [stila],
+  });
+
+  assert.equal(generic?.productId, "mascara");
+  assert.equal(explicitShade?.productId, "lip-red");
+});
+
+test("coffee and kitchen policies suppress replacement parts and enforce budgets", () => {
+  const machine = advertiserProduct("36144", "OutIn", {
+    externalProductId: "nano",
+    title: "OutIn Nano Portable Espresso Machine",
+    description: "A travel coffee maker for hot espresso.",
+    price: 149.99,
+  });
+  const replacement = advertiserProduct("36144", "OutIn", {
+    externalProductId: "replacement",
+    title: "Replacement Portafilter for Espresso Machine",
+    price: 39.99,
+  });
+  const coffee = findBestAwinProductMatch({
+    suggestion: { title: "Portable espresso machine for a coffee traveler", price_min: 100, price_max: 200 },
+    products: [replacement, machine],
+    advertiserRegistry: [outin],
+  });
+  const waffle = findBestAwinProductMatch({
+    suggestion: { title: "Waffle maker for a baking enthusiast", price_min: 25, price_max: 75 },
+    products: [advertiserProduct("122936", "Select Brands (US)", {
+      externalProductId: "waffle",
+      title: "Mini Waffle Maker",
+      price: 39.99,
+    })],
+    advertiserRegistry: [selectBrands],
+  });
+
+  assert.equal(coffee?.productId, "nano");
+  assert.equal(waffle?.productId, "waffle");
+});
+
+test("new merchant diversity keys collapse shade, color, and packaging variants", () => {
+  const stilaFirst = advertiserProduct("116637", "Stila (US)", {
+    externalProductId: "lip-1",
+    title: "Color Balm Lipstick - Ruby",
+  });
+  const stilaSecond = { ...stilaFirst, externalProductId: "lip-2", title: "Color Balm Lipstick - Rose" };
+  const outinFirst = advertiserProduct("36144", "OutIn", {
+    externalProductId: "nano-black",
+    title: "OutIn Nano Portable Espresso Machine - Black",
+  });
+  const outinSecond = { ...outinFirst, externalProductId: "nano-red", title: "OutIn Nano Portable Espresso Machine - Red" };
+
+  assert.equal(
+    getAwinProductDiversityKey(stilaFirst, stila),
+    getAwinProductDiversityKey(stilaSecond, stila),
+  );
+  assert.equal(
+    getAwinProductDiversityKey(outinFirst, outin),
+    getAwinProductDiversityKey(outinSecond, outin),
+  );
 });
 
 test("rejects a Piscifun product for an unrelated gift concept", () => {

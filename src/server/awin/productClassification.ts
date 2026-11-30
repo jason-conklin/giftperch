@@ -1,4 +1,4 @@
-export const PRODUCT_CLASSIFICATION_VERSION = 1;
+export const PRODUCT_CLASSIFICATION_VERSION = 2;
 
 export const PRODUCT_PRIMARY_CATEGORIES = [
   "personalized_gifts",
@@ -54,6 +54,20 @@ export const PRODUCT_FACETS = [
   "cycling",
   "model_building",
   "display_accessory",
+  "makeup",
+  "skincare",
+  "eye_makeup",
+  "lip_makeup",
+  "brow_makeup",
+  "beauty_tool",
+  "beauty_gift_set",
+  "beauty_organizer",
+  "coffee",
+  "espresso",
+  "coffee_grinder",
+  "coffee_accessory",
+  "kitchen_appliance",
+  "baking",
 ] as const;
 
 export type ProductFacet = (typeof PRODUCT_FACETS)[number];
@@ -125,6 +139,20 @@ const TITLE_RULES: readonly Rule[] = [
   { facet: "gaming", category: "hobbies_entertainment", pattern: /\b(?:jigsaw|mechanical)\s+puzzles?\b|\bpuzzles?\b/i, weight: 7 },
   { facet: "model_building", category: "hobbies_entertainment", pattern: /\b(?:model building|model making|building blocks?|interlocking blocks?|lego(?:-compatible)?|technic)\b/i, weight: 8 },
   { facet: "display_accessory", category: "hobbies_entertainment", pattern: /\b(?:display frame|display case|display stand|wall display|acrylic display)\b/i, weight: 8 },
+  { facet: "eye_makeup", category: "beauty_wellness", pattern: /\b(?:mascara|eye\s*liner|eye\s*shadow|eyeshadow|eye primer|lash(?:es)?|eye palette)\b/i, weight: 8 },
+  { facet: "lip_makeup", category: "beauty_wellness", pattern: /\b(?:lipstick|lip liner|lip gloss|lip balm|lip tint|lip oil|lip treatment)\b/i, weight: 8 },
+  { facet: "brow_makeup", category: "beauty_wellness", pattern: /\b(?:brow|eyebrow)\s*(?:pencil|powder|gel|pen|pomade|wax|kit|brush)?\b/i, weight: 8 },
+  { facet: "makeup", category: "beauty_wellness", pattern: /\b(?:makeup|cosmetics?|foundation|concealer|blush|bronzer|highlighter|face powder|primer)\b/i, weight: 7 },
+  { facet: "skincare", category: "beauty_wellness", pattern: /\b(?:skin\s*care|skincare|cleanser|moisturi[sz]er|serum|face mask|eye cream|sunscreen)\b/i, weight: 7 },
+  { facet: "beauty_tool", category: "beauty_wellness", pattern: /\b(?:makeup|cosmetic|beauty)\s+(?:brush|sponge|applicator|mirror|tool)|\b(?:lash curler|tweezers?)\b/i, weight: 8 },
+  { facet: "beauty_gift_set", category: "beauty_wellness", pattern: /\b(?:makeup|cosmetic|beauty|skincare)\s+(?:gift\s+)?(?:set|kit|collection|bundle)|\b(?:gift\s+set|discovery\s+set)\b/i, weight: 8 },
+  { facet: "beauty_organizer", category: "beauty_wellness", pattern: /\b(?:makeup|cosmetic|beauty)\s+(?:bag|case|organizer|holder|storage)\b/i, weight: 8 },
+  { facet: "espresso", category: "home_kitchen", pattern: /\b(?:portable\s+)?espresso\s+(?:machine|maker)|\bespresso\b/i, weight: 8 },
+  { facet: "coffee_grinder", category: "home_kitchen", pattern: /\bcoffee\s+grinder|\bburr\s+grinder\b/i, weight: 8 },
+  { facet: "coffee", category: "home_kitchen", pattern: /\b(?:coffee\s+(?:maker|machine|beans?|grounds?|capsules?|pods?|roast)|pour[- ]over|cold\s+brew)\b/i, weight: 7 },
+  { facet: "coffee_accessory", category: "home_kitchen", pattern: /\b(?:milk\s+frother|coffee\s+(?:scale|scoop|spoon|tamper|filter|accessor(?:y|ies))|portafilter|knock\s+box)\b/i, weight: 7 },
+  { facet: "kitchen_appliance", category: "home_kitchen", pattern: /\b(?:slow cooker|waffle (?:iron|maker)|toaster|electric kettle|popcorn maker|donut maker|cupcake maker|sandwich maker|food processor|blender|mixer|air fryer|griddle)\b/i, weight: 8 },
+  { facet: "baking", category: "home_kitchen", pattern: /\b(?:baking|bakeware|cake decorating|cupcake|donut|waffle)\b/i, weight: 7 },
   { facet: "tech_accessory", category: "tech_gadgets", pattern: /\b(?:airpods?|earphone case|phone case|charging)\b/i, weight: 7 },
   { facet: "apparel", category: "clothing_accessories", pattern: /\b(?:t-?shirt|hoodie|swimsuit|bikini|slippers?|shoes?)\b/i, weight: 7 },
   { facet: "baby", category: "kids_baby", pattern: /\b(?:baby|infant|newborn|toddler)\b/i, weight: 7 },
@@ -164,6 +192,19 @@ const GIFTLAB_CATEGORY_RULES: Readonly<Record<string, readonly [ProductPrimaryCa
   footware: [["clothing_accessories", "apparel"]],
   swimming: [["clothing_accessories", "apparel"]],
 };
+
+const MERCHANT_CATEGORY_RULES: readonly Rule[] = [
+  { facet: "makeup", category: "beauty_wellness", pattern: /\b(?:cosmetics|make-?up|face makeup)\b/i, weight: 5 },
+  { facet: "eye_makeup", category: "beauty_wellness", pattern: /\b(?:eye make-?up|eye shadow|eyeliner|mascara)\b/i, weight: 6 },
+  { facet: "lip_makeup", category: "beauty_wellness", pattern: /\b(?:lip makeup|lipstick|lip liner|lip balm)\b/i, weight: 6 },
+  { facet: "brow_makeup", category: "beauty_wellness", pattern: /\b(?:eyebrow|brow)\b/i, weight: 6 },
+  { facet: "skincare", category: "beauty_wellness", pattern: /\bskincare\b/i, weight: 5 },
+  { facet: "espresso", category: "home_kitchen", pattern: /\bespresso machines?\b/i, weight: 6 },
+  { facet: "coffee", category: "home_kitchen", pattern: /\bcoffee(?: makers?|$)|\bbeverages\s*>\s*coffee\b/i, weight: 5 },
+  { facet: "coffee_accessory", category: "home_kitchen", pattern: /\bcoffee maker & espresso machine accessories\b|\bmilk frothers?\b/i, weight: 5 },
+  { facet: "kitchen_appliance", category: "home_kitchen", pattern: /\bkitchen appliances?\b/i, weight: 5 },
+  { facet: "baking", category: "home_kitchen", pattern: /\b(?:bakeware|cake decorating|waffle irons?)\b/i, weight: 5 },
+];
 
 function normalizedText(value: string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
@@ -216,6 +257,13 @@ export function classifyAffiliateProduct(
     const terms = matchedTerms(description, rule.pattern);
     if (terms.length > 0) {
       addEvidence(rule.facet, rule.category, "description", terms, rule.weight);
+    }
+  }
+
+  for (const rule of MERCHANT_CATEGORY_RULES) {
+    const terms = matchedTerms(rawCategory, rule.pattern);
+    if (terms.length > 0) {
+      addEvidence(rule.facet, rule.category, "merchant_category", terms, rule.weight);
     }
   }
 

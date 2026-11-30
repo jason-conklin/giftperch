@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:awin": "tsx --test src/server/awin/*.test.ts",
+    "test:awin": "node scripts/run-awin-tests.mjs",
     "awin:import": "tsx scripts/import-awin-products.ts",
     "awin:snapshot": "tsx scripts/download-awin-snapshot.ts",
     "awin:snapshot-legacy": "tsx scripts/create-awin-legacy-snapshot.ts",
@@ -15,7 +15,8 @@
     "awin:verify": "tsx scripts/verify-awin-products.ts",
     "awin:audit": "tsx scripts/audit-awin-catalog.ts",
     "awin:backfill-classifications": "tsx scripts/backfill-awin-product-classifications.ts",
-    "awin:validate-destinations": "tsx scripts/validate-awin-destinations.ts"
+    "awin:validate-destinations": "tsx scripts/validate-awin-destinations.ts",
+    "awin:refresh": "tsx scripts/refresh-awin-catalog.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.81.1",

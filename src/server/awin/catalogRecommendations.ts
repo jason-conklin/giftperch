@@ -194,13 +194,27 @@ function expandBroadInterest(label: string): string[] {
       `${label} earrings jewelry`,
     ];
   } else if (/\bcoffee\b/.test(normalized)) {
-    expanded = [`${label} coffee mug`, `${label} drinkware tumbler`];
+    expanded = [
+      `${label} espresso machine coffee maker`,
+      `${label} coffee grinder brewing equipment`,
+      `${label} coffee accessories`,
+    ];
+  } else if (/\b(?:beauty|cosmetic|makeup)\b/.test(normalized)) {
+    expanded = [
+      `${label} beauty gift set`,
+      `${label} mascara eyeliner`,
+      `${label} makeup tools organizer`,
+    ];
   } else if (/\b(?:pet|dog|cat)\b/.test(normalized)) {
     expanded = [`${label} pet gift`];
   } else if (/\b(?:gaming|gamer)\b/.test(normalized)) {
     expanded = [`${label} gaming accessory`];
   } else if (/\b(?:cook|cooking)\b/.test(normalized)) {
-    expanded = [`${label} kitchen cooking tool`];
+    expanded = [
+      `${label} kitchen appliance`,
+      `${label} cooking tool cookware`,
+      `${label} baking appliance`,
+    ];
   } else if (/\b(?:garden|gardening)\b/.test(normalized)) {
     expanded = [`${label} gardening tool`, `${label} planter`];
   } else if (/\b(?:read|reading|books?)\b/.test(normalized)) {
@@ -433,7 +447,11 @@ function catalogProductFamilyKey(
 ): string {
   if (
     advertiser.matchingPolicy === "giftlab-personalized" ||
-    advertiser.matchingPolicy === "love-is-a-rose"
+    advertiser.matchingPolicy === "love-is-a-rose" ||
+    advertiser.matchingPolicy === "stila-beauty" ||
+    advertiser.matchingPolicy === "billion-dollar-beauty" ||
+    advertiser.matchingPolicy === "outin-coffee" ||
+    advertiser.matchingPolicy === "select-brands-kitchen"
   ) {
     return getAwinProductDiversityKey(product, advertiser);
   }

@@ -31,6 +31,12 @@ export type ImportStats = {
   skippedProducts: number;
 };
 
+export type AwinFeedObservation = {
+  observedAt: string;
+  fingerprint: string;
+  format: "enhanced-jsonl" | "legacy-csv-gzip";
+};
+
 export type FeedInspection = ImportStats & {
   uniqueProducts: number;
   duplicateProductIds: number;
@@ -52,6 +58,7 @@ export interface AffiliateProductImportRepository {
   beginImport(
     context: AwinImportContext,
     minimumValidProducts: number,
+    observation?: AwinFeedObservation,
   ): Promise<string>;
   stageProducts(importId: string, products: AffiliateProduct[]): Promise<void>;
   finalizeImport(importId: string, stats: ImportStats): Promise<number>;

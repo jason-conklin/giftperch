@@ -283,7 +283,7 @@ export function normalizeAwinPrice(
   const amount = Number(match[1]);
   if (
     !Number.isFinite(amount) ||
-    amount < 0 ||
+    amount <= 0 ||
     amount > MAX_DATABASE_PRICE
   ) {
     return null;

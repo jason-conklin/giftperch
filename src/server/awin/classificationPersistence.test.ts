@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyAffiliateProduct } from "./productClassification";
+import {
+  PRODUCT_CLASSIFICATION_VERSION,
+  classifyAffiliateProduct,
+} from "./productClassification";
 import { classificationStagingFields } from "./classificationPersistence";
 import { AWIN_PROVIDER, type AffiliateProduct } from "./types";
 
@@ -34,7 +37,7 @@ test("maps source categories and deterministic classifications into staging fiel
   const fields = classificationStagingFields(product());
   assert.equal(fields.source_category, "Personalized");
   assert.equal(fields.classification_primary_category, "personalized_gifts");
-  assert.equal(fields.classification_version, 1);
+  assert.equal(fields.classification_version, PRODUCT_CLASSIFICATION_VERSION);
   assert.equal(fields.classification_confidence, "high");
   assert.deepEqual(fields.classification_facets, ["drinkware", "personalized", "photo_gift"]);
   assert.ok(Array.isArray(fields.classification_evidence));

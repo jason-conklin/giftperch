@@ -40,13 +40,37 @@ test("Piscifun remains the default enabled Awin advertiser", () => {
 });
 
 test("the Joined-program allowlist permits only the authoritative advertiser IDs", () => {
-  assert.equal(AWIN_APPROVED_ADVERTISERS.length, 21);
+  assert.equal(AWIN_APPROVED_ADVERTISERS.length, 27);
   for (const advertiser of AWIN_APPROVED_ADVERTISERS) {
     assert.equal(isApprovedAwinAdvertiserId(advertiser.advertiserId), true);
   }
 
   assert.equal(isApprovedAwinAdvertiserId("119395"), false);
   assert.equal(isApprovedAwinAdvertiserId("unknown"), false);
+});
+
+test("approved expansion enables only the four selected advertisers", () => {
+  const expected = [
+    ["stila", "116637", "stila-beauty", 220],
+    ["outin", "36144", "outin-coffee", 150],
+    ["select-brands", "122936", "select-brands-kitchen", 180],
+    ["billion-dollar-beauty", "22999", "billion-dollar-beauty", 200],
+  ] as const;
+  for (const [key, advertiserId, policy, minimum] of expected) {
+    const advertiser = resolveAwinAdvertiser(key);
+    assert.equal(advertiser.advertiserId, advertiserId);
+    assert.equal(advertiser.matchingPolicy, policy);
+    assert.equal(advertiser.importEnabled, true);
+    assert.equal(advertiser.recommendationEnabled, true);
+    assert.equal(advertiser.importSafeguards?.minimumValidProducts, minimum);
+  }
+
+  assert.equal(isApprovedAwinAdvertiserId("119085"), true);
+  assert.equal(isApprovedAwinAdvertiserId("24836"), true);
+  assert.equal(findAwinAdvertiserById("119085"), null);
+  assert.equal(findAwinAdvertiserById("24836"), null);
+  assert.throws(() => resolveAwinAdvertiser("119085"), /Unknown Awin advertiser/);
+  assert.throws(() => resolveAwinAdvertiser("24836"), /Unknown Awin advertiser/);
 });
 
 test("brkox and ROCKBROS are enabled only for model-display and cycling contexts", () => {

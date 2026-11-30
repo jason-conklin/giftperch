@@ -201,3 +201,47 @@ test("returns identical classifications for identical input", () => {
   );
   assert.equal(classifyAffiliateProduct(input).primaryCategory, "sports_outdoors");
 });
+
+test("classifies beauty products and their concrete cosmetic areas", () => {
+  const eye = classifyAffiliateProduct({
+    advertiserId: "116637",
+    title: "Stay All Day Waterproof Liquid Eye Liner",
+    rawMerchantCategory: "Health & Beauty > Cosmetics > Make-Up > Eye Make-Up > Eyeliner",
+  });
+  const brows = classifyAffiliateProduct({
+    advertiserId: "22999",
+    title: "Brow Powder - Taupe",
+    rawMerchantCategory: "Health & Beauty > Cosmetics > Make-Up > Eyebrow Enhancers",
+  });
+  const set = classifyAffiliateProduct({
+    advertiserId: "116637",
+    title: "Complete Beauty Gift Set and Makeup Brush Kit",
+  });
+
+  assert.equal(eye.primaryCategory, "beauty_wellness");
+  assert.ok(eye.facets.includes("eye_makeup"));
+  assert.ok(eye.facets.includes("makeup"));
+  assert.ok(brows.facets.includes("brow_makeup"));
+  assert.ok(set.facets.includes("beauty_gift_set"));
+  assert.ok(set.facets.includes("beauty_tool"));
+});
+
+test("classifies coffee equipment and practical kitchen appliances", () => {
+  const espresso = classifyAffiliateProduct({
+    advertiserId: "36144",
+    title: "OutIn Nano Portable Espresso Machine",
+    rawMerchantCategory: "Coffee Makers & Espresso Machines > Espresso Machines",
+  });
+  const grinder = classifyAffiliateProduct({ title: "Electric Burr Coffee Grinder" });
+  const baking = classifyAffiliateProduct({
+    advertiserId: "122936",
+    title: "Mickey Mouse Mini Waffle Maker",
+    rawMerchantCategory: "Kitchen Appliances > Waffle Irons",
+  });
+
+  assert.equal(espresso.primaryCategory, "home_kitchen");
+  assert.ok(espresso.facets.includes("espresso"));
+  assert.ok(grinder.facets.includes("coffee_grinder"));
+  assert.ok(baking.facets.includes("kitchen_appliance"));
+  assert.ok(baking.facets.includes("baking"));
+});

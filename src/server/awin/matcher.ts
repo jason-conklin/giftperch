@@ -305,6 +305,23 @@ const HULA_DADDY_COFFEE_INTENT_WORDS = new Set([
   "roast",
 ]);
 
+const BEAUTY_INTENT_WORDS = new Set([
+  "beauty", "blush", "brow", "concealer", "cosmetic", "eyeliner",
+  "eyeshadow", "foundation", "highlighter", "lipstick", "makeup",
+  "mascara", "skincare",
+]);
+
+const COFFEE_INTENT_WORDS = new Set([
+  "barista", "brew", "cappuccino", "coffee", "espresso", "frother",
+  "grinder", "latte",
+]);
+
+const KITCHEN_INTENT_WORDS = new Set([
+  ...IMARKU_KITCHEN_INTENT_WORDS,
+  "appliance", "baker", "bakeware", "cupcake", "donut", "housewarming",
+  "kettle", "popcorn", "slow", "toaster", "waffle",
+]);
+
 const COZIWOW_PET_INTENT_WORDS = new Set([
   "bird",
   "bunny",
@@ -600,7 +617,7 @@ function normalizeCatalogRow(row: CatalogRow): AwinCatalogProduct | null {
     !imageUrl ||
     !isExpectedAwinTrackingUrl(row.affiliate_url) ||
     !Number.isFinite(price) ||
-    price < 0 ||
+    price <= 0 ||
     typeof row.currency !== "string" ||
     row.availability !== "in_stock" ||
     row.active !== true
@@ -793,6 +810,43 @@ function isAdministrativeOrGiftCardProduct(title: string): boolean {
     /\b(?:make up|makeup) the price difference\b/.test(normalized) ||
     /\bpayment adjustment\b/.test(normalized) ||
     /\bgift cards?\b/.test(normalized)
+  );
+}
+
+function isConditionalPromotionalProduct(title: string): boolean {
+  return /\b(?:free\s+(?:gift|mini)|100%\s+off|on orders?\s+\$?\d+|purchase required)\b/i.test(
+    title,
+  );
+}
+
+function isReplacementPartProduct(title: string): boolean {
+  return /\b(?:replacement|spare\s+part|repair\s+part)\b/i.test(title);
+}
+
+const SHADE_SENSITIVE_BEAUTY_PRODUCT =
+  /\b(?:foundation|concealer|face powder|blush|bronzer|lipstick|lip liner|lip tint|eye\s*shadow|eyeshadow|brow powder|brow pencil)\b/i;
+const EXPLICIT_SHADE_REQUEST =
+  /\b(?:shade|tone|color|colour|black|brown|blonde|taupe|red|pink|nude|coral|berry|plum|rose|gold|silver|blue|green|purple)\b/i;
+
+function passesBeautyCompatibility(
+  request: string,
+  product: AwinCatalogProduct,
+): boolean {
+  if (isConditionalPromotionalProduct(product.title)) return false;
+  if (!SHADE_SENSITIVE_BEAUTY_PRODUCT.test(product.title)) return true;
+  return (
+    SHADE_SENSITIVE_BEAUTY_PRODUCT.test(request) &&
+    EXPLICIT_SHADE_REQUEST.test(request)
+  );
+}
+
+function passesReplacementPartCompatibility(
+  request: string,
+  product: AwinCatalogProduct,
+): boolean {
+  return (
+    !isReplacementPartProduct(product.title) ||
+    /\b(?:replacement|spare|repair|compatible\s+with)\b/i.test(request)
   );
 }
 
@@ -1328,6 +1382,22 @@ export function getAwinProductDiversityKey(
       .trim();
     return `${product.advertiserId}:${baseTitle || product.externalProductId}`;
   }
+  if (
+    advertiser.matchingPolicy === "stila-beauty" ||
+    advertiser.matchingPolicy === "billion-dollar-beauty" ||
+    advertiser.matchingPolicy === "outin-coffee" ||
+    advertiser.matchingPolicy === "select-brands-kitchen"
+  ) {
+    const baseTitle = product.title
+      .replace(/\s+-\s+[^-]+$/i, "")
+      .replace(/\s*\/\s*(?:black|blue|brown|green|grey|gray|pink|purple|red|white|silver|gold|small|medium|large|\d+(?:\.\d+)?\s*(?:oz|ml|ct|pack))\b.*$/i, "")
+      .replace(/\b(?:shade|color|colour|size)\s*[:\-]?\s*[a-z0-9_-]+\b/gi, " ")
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return `${product.advertiserId}:${baseTitle || product.externalProductId}`;
+  }
   if (advertiser.matchingPolicy === "love-is-a-rose") {
     const colorVariant = product.title.match(
       /^(24k\s+gold\s+trimmed\s+rose:\s*11\"\s+)(?:black|blue|brown|burgundy|cream|dark\s+blue|dark\s+green|green|light\s+blue|light\s+green|orange|peach|pink(?:\s+and\s+cream)?|purple(?:\s+cream)?|red(?:\s+and\s+cream)?|teal|white|yellow)(\s+rose)$/i,
@@ -1394,6 +1464,9 @@ function passesAdvertiserPolicy(args: {
   beyondMemoriesIntent: Set<string>;
   magicshineCyclingIntent: Set<string>;
   hulaDaddyCoffeeIntent: Set<string>;
+  beautyIntent: Set<string>;
+  coffeeIntent: Set<string>;
+  kitchenIntent: Set<string>;
   coziwowPetIntent: Set<string>;
   crownAndPawPetIntent: Set<string>;
   sunaofeOfficeIntent: Set<string>;
@@ -1451,6 +1524,13 @@ function passesAdvertiserPolicy(args: {
       return args.magicshineCyclingIntent.size > 0;
     case "hula-daddy-coffee":
       return args.hulaDaddyCoffeeIntent.size > 0;
+    case "stila-beauty":
+    case "billion-dollar-beauty":
+      return args.beautyIntent.size > 0;
+    case "outin-coffee":
+      return args.coffeeIntent.size > 0;
+    case "select-brands-kitchen":
+      return args.kitchenIntent.size > 0;
     case "coziwow-pets":
       return (
         args.coziwowPetIntent.size > 0 &&
@@ -1537,6 +1617,9 @@ type SuggestionPolicyIntent = {
   beyondMemories: Set<string>;
   magicshineCycling: Set<string>;
   hulaDaddyCoffee: Set<string>;
+  beauty: Set<string>;
+  coffee: Set<string>;
+  kitchen: Set<string>;
   coziwowPets: Set<string>;
   crownAndPawPets: Set<string>;
   sunaofeOffice: Set<string>;
@@ -1590,6 +1673,9 @@ function getSuggestionPolicyIntent(
       suggestionIntentTokens,
       HULA_DADDY_COFFEE_INTENT_WORDS,
     ),
+    beauty: intersection(suggestionIntentTokens, BEAUTY_INTENT_WORDS),
+    coffee: intersection(suggestionIntentTokens, COFFEE_INTENT_WORDS),
+    kitchen: intersection(suggestionIntentTokens, KITCHEN_INTENT_WORDS),
     coziwowPets: intersection(suggestionIntentTokens, COZIWOW_PET_INTENT_WORDS),
     crownAndPawPets: intersection(
       suggestionIntentTokens,
@@ -1653,6 +1739,13 @@ function policyCanMatchSuggestion(
       return intent.magicshineCycling.size > 0;
     case "hula-daddy-coffee":
       return intent.hulaDaddyCoffee.size > 0;
+    case "stila-beauty":
+    case "billion-dollar-beauty":
+      return intent.beauty.size > 0;
+    case "outin-coffee":
+      return intent.coffee.size > 0;
+    case "select-brands-kitchen":
+      return intent.kitchen.size > 0;
     case "coziwow-pets":
       return intent.coziwowPets.size > 0;
     case "crown-and-paw-pets":
@@ -1807,6 +1900,20 @@ export function findBestAwinProductMatch(args: {
       continue;
     }
     if (
+      (advertiser.matchingPolicy === "stila-beauty" ||
+        advertiser.matchingPolicy === "billion-dollar-beauty") &&
+      !passesBeautyCompatibility(suggestionContext, product)
+    ) {
+      continue;
+    }
+    if (
+      (advertiser.matchingPolicy === "outin-coffee" ||
+        advertiser.matchingPolicy === "select-brands-kitchen") &&
+      !passesReplacementPartCompatibility(suggestionContext, product)
+    ) {
+      continue;
+    }
+    if (
       !passesAdvertiserPolicy({
         advertiser,
         product,
@@ -1822,6 +1929,9 @@ export function findBestAwinProductMatch(args: {
         beyondMemoriesIntent: policyIntent.beyondMemories,
         magicshineCyclingIntent: policyIntent.magicshineCycling,
         hulaDaddyCoffeeIntent: policyIntent.hulaDaddyCoffee,
+        beautyIntent: policyIntent.beauty,
+        coffeeIntent: policyIntent.coffee,
+        kitchenIntent: policyIntent.kitchen,
         coziwowPetIntent: policyIntent.coziwowPets,
         crownAndPawPetIntent: policyIntent.crownAndPawPets,
         sunaofeOfficeIntent: policyIntent.sunaofeOffice,
@@ -1879,12 +1989,34 @@ export function findBestAwinProductMatch(args: {
         titleTitle,
         new Set(["bike", "bicycle", "cycling", "cyclist", "ebike"]),
       );
+    const beautyTitleMatch =
+      (advertiser.matchingPolicy === "stila-beauty" ||
+        advertiser.matchingPolicy === "billion-dollar-beauty") &&
+      policyIntent.beauty.size > 0 &&
+      /\b(?:beauty|blush|brow|cosmetic|eyeliner|eye\s*shadow|eyeshadow|lip|makeup|mascara|skincare)\b/i.test(
+        `${product.title} ${product.description ?? ""}`,
+      );
+    const coffeeTitleMatch =
+      advertiser.matchingPolicy === "outin-coffee" &&
+      policyIntent.coffee.size > 0 &&
+      /\b(?:coffee|espresso|barista|frother|grinder|latte|cappuccino)\b/i.test(
+        product.title,
+      );
+    const kitchenTitleMatch =
+      advertiser.matchingPolicy === "select-brands-kitchen" &&
+      policyIntent.kitchen.size > 0 &&
+      /\b(?:slow cooker|waffle|kettle|toaster|popcorn|donut|cupcake|griddle|cookware|bakeware|coffee maker|espresso machine|frother)\b/i.test(
+        product.title,
+      );
     const strongAnchor =
       titleTitle.size >= 2 ||
       distinctiveTitleMatch ||
       (titleTitle.size >= 1 && hasSpecificSupportingMatch) ||
       crownAndPawPetMatch ||
       cyclingTitleMatch ||
+      beautyTitleMatch ||
+      coffeeTitleMatch ||
+      kitchenTitleMatch ||
       (advertiser.matchingPolicy === "love-is-a-rose" &&
         policyIntent.loveIsARose.size > 0 &&
         titleTitle.size >= 1) ||
@@ -1902,6 +2034,9 @@ export function findBestAwinProductMatch(args: {
       (policyIntent.fishing.size > 0 ? 4 : 0) +
       (crownAndPawPetMatch ? 4 : 0) +
       (cyclingTitleMatch ? 4 : 0) +
+      (beautyTitleMatch ? 10 : 0) +
+      (coffeeTitleMatch ? 10 : 0) +
+      (kitchenTitleMatch ? 10 : 0) +
       (policyIntent.loveIsARose.size > 0 ? 4 : 0);
     if (score < MINIMUM_MATCH_SCORE) continue;
 

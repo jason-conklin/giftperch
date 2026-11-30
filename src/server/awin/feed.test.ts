@@ -91,6 +91,8 @@ test("normalizes documented Awin prices", () => {
   });
   assert.equal(normalizeAwinPrice("USD 31.99"), null);
   assert.equal(normalizeAwinPrice("31.999 USD"), null);
+  assert.equal(normalizeAwinPrice("0 USD"), null);
+  assert.equal(normalizeAwinPrice("0.00 USD"), null);
   assert.equal(normalizeAwinPrice("10000000000.00 USD"), null);
 });
 

@@ -6,6 +6,7 @@ import {
   type ClassificationBackfillProduct,
   type ClassificationBackfillRepository,
 } from "./classificationBackfill";
+import { PRODUCT_CLASSIFICATION_VERSION } from "./productClassification";
 
 function product(id: string, title = "Custom Photo Mug"): ClassificationBackfillProduct {
   return {
@@ -117,7 +118,7 @@ test("reclassification replaces facets idempotently without touching product fie
   }
 
   assert.deepEqual([...stored.facets], ["engraved", "necklace", "personalized"]);
-  assert.equal(stored.version, 1);
+  assert.equal(stored.version, PRODUCT_CLASSIFICATION_VERSION);
   assert.equal(stored.title, item.title);
   assert.equal(stored.price, "49.95");
   assert.equal(stored.affiliateUrl, "https://www.awin1.com/cread.php?awinmid=95201");

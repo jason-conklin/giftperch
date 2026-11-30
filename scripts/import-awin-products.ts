@@ -14,6 +14,7 @@ import {
   type AffiliateProduct,
   type AffiliateProductImportRepository,
   type AwinImportContext,
+  type AwinFeedObservation,
   type ImportStats,
 } from "../src/server/awin/types";
 import {
@@ -24,8 +25,11 @@ import { classificationStagingFields } from "../src/server/awin/classificationPe
 import { finalizeChunkedAwinImport } from "../src/server/awin/chunkedImportFinalization";
 
 const REQUEST_TIMEOUT_MS = 120_000;
-const PREPARE_BATCH_SIZE = 500;
-const CLEANUP_BATCH_SIZE = 1_000;
+// Keep each database call below the hosted statement timeout. Large catalogs
+// remain resumable because activation occurs only after every small chunk is
+// prepared successfully.
+const PREPARE_BATCH_SIZE = 100;
+const CLEANUP_BATCH_SIZE = 250;
 
 type ResumableImportRepository = AffiliateProductImportRepository & {
   resumeImport(importId: string, context: AwinImportContext): Promise<ImportStats>;
@@ -80,6 +84,7 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
   async beginImport(
     context: AwinImportContext,
     minimumValidProducts: number,
+    observation?: AwinFeedObservation,
   ): Promise<string> {
     const { data, error } = await this.supabase
       .from("affiliate_product_imports")
@@ -90,6 +95,9 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
         locale: context.locale,
         minimum_valid_count: minimumValidProducts,
         status: "staging",
+        feed_observed_at: observation?.observedAt ?? null,
+        feed_fingerprint: observation?.fingerprint ?? null,
+        feed_format: observation?.format ?? null,
       })
       .select("id")
       .single();
@@ -335,6 +343,11 @@ async function main() {
       repository,
       minimumValidProducts: minimumValidProducts as number,
       normalizeProduct: getAwinSnapshotNormalizer(validatedSnapshot),
+      observation: {
+        observedAt: validatedSnapshot.downloadedAt,
+        fingerprint: validatedSnapshot.sha256,
+        format: validatedSnapshot.format ?? "enhanced-jsonl",
+      },
     });
     console.log(
       JSON.stringify(
