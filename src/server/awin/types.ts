@@ -59,6 +59,7 @@ export interface AffiliateProductImportRepository {
     context: AwinImportContext,
     minimumValidProducts: number,
     observation?: AwinFeedObservation,
+    minimumRetentionRatio?: number,
   ): Promise<string>;
   stageProducts(importId: string, products: AffiliateProduct[]): Promise<void>;
   finalizeImport(importId: string, stats: ImportStats): Promise<number>;

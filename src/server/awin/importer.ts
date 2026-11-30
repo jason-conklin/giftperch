@@ -82,6 +82,7 @@ export async function runAwinProductImport(options: {
     options.context,
     minimumValidProducts,
     options.observation,
+    advertiser.importSafeguards?.minimumRetentionRatio,
   );
   let batch: AffiliateProduct[] = [];
 

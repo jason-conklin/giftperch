@@ -79,7 +79,8 @@ test("brkox and ROCKBROS are enabled only for model-display and cycling contexts
 
   assert.equal(brkox.advertiserId, "129093");
   assert.equal(brkox.matchingPolicy, "brkox-model-display");
-  assert.equal(brkox.importSafeguards?.minimumValidProducts, 700);
+  assert.equal(brkox.importSafeguards?.minimumValidProducts, 600);
+  assert.equal(brkox.importSafeguards?.minimumRetentionRatio, 0.75);
   assert.equal(rockbros.advertiserId, "58007");
   assert.equal(rockbros.matchingPolicy, "magicshine-cycling");
   assert.equal(rockbros.importSafeguards?.minimumValidProducts, 6_000);

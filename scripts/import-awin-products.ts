@@ -85,6 +85,7 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
     context: AwinImportContext,
     minimumValidProducts: number,
     observation?: AwinFeedObservation,
+    minimumRetentionRatio?: number,
   ): Promise<string> {
     const { data, error } = await this.supabase
       .from("affiliate_product_imports")
@@ -98,6 +99,7 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
         feed_observed_at: observation?.observedAt ?? null,
         feed_fingerprint: observation?.fingerprint ?? null,
         feed_format: observation?.format ?? null,
+        minimum_retention_ratio: minimumRetentionRatio ?? 0.8,
       })
       .select("id")
       .single();

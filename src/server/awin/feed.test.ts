@@ -265,6 +265,46 @@ test("an invalid safety threshold is rejected before an import begins", async ()
   assert.equal(began, false);
 });
 
+test("an advertiser-specific retention ratio is recorded with the import", async () => {
+  let retentionRatio: number | undefined;
+  const repository: AffiliateProductImportRepository = {
+    async beginImport(_context, _minimum, _observation, minimumRetentionRatio) {
+      retentionRatio = minimumRetentionRatio;
+      return "scoped-retention-import";
+    },
+    async stageProducts() {},
+    async finalizeImport() { return 1; },
+    async failImport() {},
+  };
+  const advertiser = {
+    key: "scoped-retention",
+    advertiserId: "129093",
+    displayName: "Scoped retention merchant",
+    locale: "en_US",
+    importEnabled: true,
+    recommendationEnabled: true,
+    matchingPolicy: "brkox-model-display" as const,
+    importSafeguards: { minimumValidProducts: 1, minimumRetentionRatio: 0.75 },
+  };
+  await runAwinProductImport({
+    context: {
+      provider: AWIN_PROVIDER,
+      publisherId: "2673864",
+      advertiserId: "129093",
+      locale: "en_US",
+    },
+    advertiserRegistry: [advertiser],
+    records: (async function* () {
+      yield validRecord({
+        aw_deep_link: "https://www.awin1.com/cread.php?awinmid=129093",
+        meta: { advertiser_id: 129093, advertiser_name: "Scoped retention merchant" },
+      });
+    })(),
+    repository,
+  });
+  assert.equal(retentionRatio, 0.75);
+});
+
 test("an import fails closed when a custom normalizer omits classification metadata", async () => {
   let finalized = false;
   const repository: AffiliateProductImportRepository = {

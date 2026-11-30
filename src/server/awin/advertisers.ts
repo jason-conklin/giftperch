@@ -40,6 +40,7 @@ export type AwinAdvertiserConfig = {
   matchingPolicy: AwinMatchingPolicy;
   importSafeguards?: {
     minimumValidProducts?: number;
+    minimumRetentionRatio?: number;
   };
   feed?: {
     format: "enhanced-jsonl" | "legacy-csv-gzip";
@@ -351,7 +352,8 @@ export const AWIN_ADVERTISERS = [
     recommendationEnabled: true,
     matchingPolicy: "brkox-model-display",
     importSafeguards: {
-      minimumValidProducts: 700,
+      minimumValidProducts: 600,
+      minimumRetentionRatio: 0.75,
     },
   },
   {
