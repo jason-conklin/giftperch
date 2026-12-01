@@ -1,4 +1,8 @@
 import { AwinFeedError } from "./feed";
+import {
+  LEGACY_AWIN_FEED_ID_COLUMN,
+  LEGACY_AWIN_REQUIRED_COLUMNS,
+} from "./legacyFeed";
 
 const AWIN_FEED_LIST_ORIGIN = "https://ui.awin.com";
 const AWIN_LEGACY_DOWNLOAD_ORIGIN = "https://productdata.awin.com";
@@ -105,7 +109,9 @@ export function parseAwinLegacyFeedList(text: string): AwinLegacyFeedListEntry[]
       productCountRaw, downloadUrl] = row;
     const advertiserId = advertiserIdRaw.replace(/^\uFEFF/, "").trim();
     const feedId = feedIdRaw.trim();
-    if (!validNumericId(advertiserId) || !validNumericId(feedId)) {
+    // Enhanced/Google rows can use opaque feed IDs such as "F94". They must
+    // remain parseable so the full list can be searched for numeric legacy IDs.
+    if (!validNumericId(advertiserId) || !feedId) {
       throw new AwinFeedError(`Awin feed list row ${index + 1} has an invalid identity.`);
     }
     const productCount = Number(productCountRaw.trim());
@@ -150,6 +156,29 @@ export function validateAwinLegacyDownloadUrl(
   return url.toString();
 }
 
+export function requireAwinLegacyDownloadColumns(value: string): string {
+  const url = new URL(value);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const columnsIndex = parts.indexOf("columns");
+  if (columnsIndex < 0 || columnsIndex + 1 >= parts.length) {
+    throw new AwinFeedError("Awin legacy download URL does not select feed columns.");
+  }
+  const selected = decodeURIComponent(parts[columnsIndex + 1])
+    .split(",")
+    .map((column) => column.trim())
+    .filter(Boolean);
+  const columns = new Set(selected);
+  for (const required of [
+    ...LEGACY_AWIN_REQUIRED_COLUMNS,
+    LEGACY_AWIN_FEED_ID_COLUMN,
+  ]) {
+    columns.add(required);
+  }
+  parts[columnsIndex + 1] = encodeURIComponent([...columns].join(","));
+  url.pathname = `/${parts.join("/")}`;
+  return url.toString();
+}
+
 export function resolveAwinLegacyFeed(
   entries: readonly AwinLegacyFeedListEntry[],
   options: ResolveLegacyFeedOptions,
@@ -170,11 +199,14 @@ export function resolveAwinLegacyFeed(
   if (entry.language.toLowerCase() !== options.expectedLanguage.toLowerCase()) {
     throw new AwinFeedError("Configured Awin legacy feed uses an unexpected language.");
   }
-  validateAwinLegacyDownloadUrl(entry.downloadUrl, {
+  const validatedUrl = validateAwinLegacyDownloadUrl(entry.downloadUrl, {
     dataFeedKey: options.dataFeedKey,
     feedId: options.feedId,
   });
-  return entry;
+  return {
+    ...entry,
+    downloadUrl: requireAwinLegacyDownloadColumns(validatedUrl),
+  };
 }
 
 export async function fetchAwinLegacyFeedList(options: {
