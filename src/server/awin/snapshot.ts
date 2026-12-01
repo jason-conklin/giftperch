@@ -21,6 +21,7 @@ import {
   parseAwinJsonlStream,
 } from "./feed";
 import {
+  getConfiguredLegacyAwinCurrency,
   getConfiguredLegacyAwinFeedId,
   getConfiguredLegacyAwinImagePreference,
 } from "./advertisers";
@@ -66,6 +67,7 @@ function normalizerForSnapshotFormat(
   format: AwinSnapshotFormat,
   legacyFeedId?: string,
   imagePreference?: "aw-first" | "merchant-first",
+  expectedCurrency?: string,
 ): AwinProductNormalizer | undefined {
   if (format !== "legacy-csv-gzip") return undefined;
   return (record, options) =>
@@ -73,6 +75,7 @@ function normalizerForSnapshotFormat(
       ...options,
       expectedLegacyFeedId: legacyFeedId,
       imagePreference,
+      expectedCurrency,
     });
 }
 
@@ -86,6 +89,10 @@ export function getAwinSnapshotNormalizer(
       advertiserId: metadata.advertiserId,
       locale: metadata.locale,
     }),
+    getConfiguredLegacyAwinCurrency({
+      advertiserId: metadata.advertiserId,
+      locale: metadata.locale,
+    }) ?? undefined,
   );
 }
 
@@ -325,6 +332,10 @@ export async function createAndValidateAwinLegacySnapshot(options: {
           normalizeAwinLegacyProduct(record, {
             ...context,
             imagePreference,
+            expectedCurrency: getConfiguredLegacyAwinCurrency({
+              advertiserId: options.context.advertiserId,
+              locale: options.context.locale,
+            }) ?? undefined,
           }),
         expectedLegacyFeedId: legacyFeedId,
       }),

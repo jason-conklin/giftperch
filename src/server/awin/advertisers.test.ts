@@ -146,6 +146,8 @@ test("LoveIsARose is approved for legacy-feed imports and catalog recommendation
   assert.deepEqual(loveIsARose.feed, {
     format: "legacy-csv-gzip",
     feedId: "113072",
+    language: "English",
+    currency: "USD",
     imagePreference: "merchant-first",
   });
   assert.equal(
@@ -212,6 +214,8 @@ test("Giftlab is enabled for imports and catalog recommendations", () => {
   assert.deepEqual(giftlab.feed, {
     format: "legacy-csv-gzip",
     feedId: "105668",
+    language: "English",
+    currency: "USD",
   });
   assert.equal(
     getConfiguredLegacyAwinImagePreference({

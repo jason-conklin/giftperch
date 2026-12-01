@@ -286,6 +286,7 @@ export function normalizeAwinLegacyProduct(
     locale: string;
     importedAt: string;
     expectedLegacyFeedId?: string;
+    expectedCurrency?: string;
     imagePreference?: "aw-first" | "merchant-first";
   },
 ): NormalizeResult {
@@ -314,6 +315,12 @@ export function normalizeAwinLegacyProduct(
   const title = normalizeRequiredText(legacyRecord.product_name);
   const merchantName = normalizeRequiredText(legacyRecord.merchant_name);
   const currency = normalizeRequiredText(legacyRecord.currency)?.toUpperCase();
+  if (
+    options.expectedCurrency &&
+    currency !== options.expectedCurrency.trim().toUpperCase()
+  ) {
+    return { ok: false, reason: "currency_mismatch" };
+  }
   const price = currency
     ? normalizeAwinPrice(`${legacyRecord.search_price.trim()} ${currency}`)
     : null;

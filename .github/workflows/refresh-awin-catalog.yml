@@ -34,10 +34,9 @@ jobs:
         env:
           AWIN_PUBLISHER_ID: "2673864"
           AWIN_API_TOKEN: ${{ secrets.AWIN_API_TOKEN }}
+          AWIN_DATA_FEED_KEY: ${{ secrets.AWIN_DATA_FEED_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY }}
-          AWIN_LEGACY_FEED_URL_GIFTLAB: ${{ secrets.AWIN_LEGACY_FEED_URL_GIFTLAB }}
-          AWIN_LEGACY_FEED_URL_LOVE_IS_A_ROSE: ${{ secrets.AWIN_LEGACY_FEED_URL_LOVE_IS_A_ROSE }}
           SELECTED_ADVERTISER: ${{ inputs.advertiser }}
         run: |
           if [ -n "$SELECTED_ADVERTISER" ]; then

@@ -19,6 +19,7 @@ export type AwinProductNormalizer = (
     locale: string;
     importedAt: string;
     expectedLegacyFeedId?: string;
+    expectedCurrency?: string;
   },
 ) => ReturnType<typeof normalizeAwinProduct>;
 
@@ -96,6 +97,10 @@ export async function runAwinProductImport(options: {
         expectedLegacyFeedId:
           advertiser.feed?.format === "legacy-csv-gzip"
             ? advertiser.feed.feedId
+            : undefined,
+        expectedCurrency:
+          advertiser.feed?.format === "legacy-csv-gzip"
+            ? advertiser.feed.currency
             : undefined,
       });
       if (!normalized.ok) {

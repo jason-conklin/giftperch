@@ -20,6 +20,12 @@ import {
   type AwinSnapshotMetadata,
 } from "../src/server/awin/snapshot";
 import { runIsolatedAwinRefreshes } from "../src/server/awin/refreshIsolation";
+import {
+  createAwinLegacyFeedListLoader,
+  resolveAwinLegacyFeed,
+  validateAwinLegacyDownloadUrl,
+  type AwinLegacyFeedListEntry,
+} from "../src/server/awin/legacyFeedList";
 
 loadEnvConfig(process.cwd());
 
@@ -40,6 +46,7 @@ function sanitizedMessage(error: unknown): string {
   let message = error instanceof Error ? error.message : "Catalog refresh failed";
   for (const secret of [
     process.env.AWIN_API_TOKEN,
+    process.env.AWIN_DATA_FEED_KEY,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     ...Object.values(LEGACY_URL_ENV).map((name) => process.env[name]),
   ]) {
@@ -124,8 +131,10 @@ async function createSnapshot(options: {
   workspace: string;
   publisherId: string;
   apiToken: string;
+  dataFeedKey: string;
+  loadLegacyFeedList: () => Promise<AwinLegacyFeedListEntry[]>;
 }): Promise<{ path: string; metadata: AwinSnapshotMetadata }> {
-  const { advertiser, workspace, publisherId, apiToken } = options;
+  const { advertiser, workspace, publisherId, apiToken, dataFeedKey, loadLegacyFeedList } = options;
   const context = createAwinImportContext(publisherId, advertiser);
   const slug = snapshotSlug(advertiser);
   if (advertiser.feed?.format !== "legacy-csv-gzip") {
@@ -140,10 +149,28 @@ async function createSnapshot(options: {
     return { path: snapshotPath, metadata };
   }
 
-  const envName = LEGACY_URL_ENV[advertiser.key];
-  if (!envName) throw new Error(`No legacy feed URL setting exists for ${advertiser.displayName}.`);
+  const feedId = advertiser.feed.feedId?.trim();
+  const language = advertiser.feed.language?.trim();
+  if (!feedId || !language) {
+    throw new Error(`Legacy feed identity is incomplete for ${advertiser.displayName}.`);
+  }
+  let legacyUrl: string;
+  try {
+    const feed = resolveAwinLegacyFeed(await loadLegacyFeedList(), {
+      advertiserId: advertiser.advertiserId,
+      feedId,
+      expectedLanguage: language,
+      dataFeedKey,
+    });
+    legacyUrl = feed.downloadUrl;
+  } catch (error) {
+    const envName = LEGACY_URL_ENV[advertiser.key];
+    const override = envName ? process.env[envName]?.trim() : "";
+    if (!override) throw error;
+    legacyUrl = validateAwinLegacyDownloadUrl(override, { dataFeedKey, feedId });
+  }
   const sourcePath = path.join(workspace, `${slug}-source.csv.gz`);
-  await downloadLegacySource(requiredEnv(envName), sourcePath);
+  await downloadLegacySource(legacyUrl, sourcePath);
   const snapshotPath = path.join(workspace, `${slug}.csv.gz`);
   const metadata = await createAndValidateAwinLegacySnapshot({
     context,
@@ -190,13 +217,15 @@ async function refreshAdvertiser(options: {
   advertiser: AwinAdvertiserConfig;
   publisherId: string;
   apiToken: string;
+  dataFeedKey: string;
+  loadLegacyFeedList: () => Promise<AwinLegacyFeedListEntry[]>;
 }): Promise<{ advertiser: string; status: "succeeded" | "failed"; diagnostic?: string }> {
-  const { supabase, advertiser, publisherId, apiToken } = options;
+  const { supabase, advertiser, publisherId, apiToken, dataFeedKey, loadLegacyFeedList } = options;
   const attemptId = await createAttempt(supabase, advertiser);
   const workspace = await mkdtemp(path.join(os.tmpdir(), `giftperch-awin-${snapshotSlug(advertiser)}-`));
   try {
     const { path: snapshotPath, metadata } = await createSnapshot({
-      advertiser, workspace, publisherId, apiToken,
+      advertiser, workspace, publisherId, apiToken, dataFeedKey, loadLegacyFeedList,
     });
     const result = await runImport(advertiser, snapshotPath);
     await completeAttempt(supabase, attemptId, {
@@ -222,6 +251,13 @@ async function refreshAdvertiser(options: {
 async function main() {
   const publisherId = requiredEnv("AWIN_PUBLISHER_ID");
   const apiToken = requiredEnv("AWIN_API_TOKEN");
+  // Validated lazily so an Enhanced-only refresh does not depend on legacy credentials.
+  const dataFeedKey = process.env.AWIN_DATA_FEED_KEY?.trim() ?? "";
+  const loadLegacyFeedList = createAwinLegacyFeedListLoader({
+    publisherId,
+    dataFeedKey,
+    timeoutMs: REQUEST_TIMEOUT_MS,
+  });
   const supabaseUrl = process.env.SUPABASE_URL?.trim() || requiredEnv("NEXT_PUBLIC_SUPABASE_URL");
   if (projectRefFromUrl(supabaseUrl) !== PROJECT_REF) {
     throw new Error("Catalog refresh is configured for an unexpected Supabase project.");
@@ -249,7 +285,9 @@ async function main() {
   const results = await runIsolatedAwinRefreshes({
     advertisers: selected,
     refresh: (advertiser) =>
-      refreshAdvertiser({ supabase, advertiser, publisherId, apiToken }),
+      refreshAdvertiser({
+        supabase, advertiser, publisherId, apiToken, dataFeedKey, loadLegacyFeedList,
+      }),
   });
   for (const result of results) console.log(JSON.stringify(result));
   const failed = results.filter((result) => result.status === "failed");

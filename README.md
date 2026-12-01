@@ -304,3 +304,5 @@ Created by Jason Conklin
 🔗 https://jasonconklin.dev
 
 🔗 https://giftperch.com
+
+Awin catalog refresh operations: [docs/awin-catalog-refresh.md](docs/awin-catalog-refresh.md).

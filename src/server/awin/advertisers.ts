@@ -45,6 +45,8 @@ export type AwinAdvertiserConfig = {
   feed?: {
     format: "enhanced-jsonl" | "legacy-csv-gzip";
     feedId?: string;
+    language?: string;
+    currency?: string;
     imagePreference?: "aw-first" | "merchant-first";
   };
 };
@@ -165,6 +167,20 @@ export function getConfiguredLegacyAwinImagePreference(options: {
   return advertiser.feed.imagePreference ?? "aw-first";
 }
 
+export function getConfiguredLegacyAwinCurrency(options: {
+  advertiserId: string;
+  locale: string;
+}): string | null {
+  const advertiser: AwinAdvertiserConfig | undefined = AWIN_ADVERTISERS.find(
+    (candidate) =>
+      candidate.advertiserId === options.advertiserId &&
+      candidate.locale === options.locale,
+  );
+  if (advertiser?.feed?.format !== "legacy-csv-gzip") return null;
+  const currency = advertiser.feed.currency?.trim().toUpperCase();
+  return currency && /^[A-Z]{3}$/.test(currency) ? currency : null;
+}
+
 export const AWIN_ADVERTISERS = [
   {
     key: DEFAULT_AWIN_ADVERTISER_KEY,
@@ -276,6 +292,8 @@ export const AWIN_ADVERTISERS = [
     feed: {
       format: "legacy-csv-gzip",
       feedId: "105668",
+      language: "English",
+      currency: "USD",
     },
   },
   {
@@ -292,6 +310,8 @@ export const AWIN_ADVERTISERS = [
     feed: {
       format: "legacy-csv-gzip",
       feedId: "113072",
+      language: "English",
+      currency: "USD",
       imagePreference: "merchant-first",
     },
   },

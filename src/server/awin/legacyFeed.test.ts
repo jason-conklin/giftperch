@@ -149,6 +149,17 @@ test("enforces the configured Legacy feed identity for every row", async () => {
   );
 });
 
+test("rejects legacy products outside the advertiser's configured currency", () => {
+  const normalized = normalizeAwinLegacyProduct(record({ currency: "EUR" }), {
+    advertiserId: "95201",
+    locale: "en_US",
+    importedAt: "2026-11-30T00:00:00.000Z",
+    expectedLegacyFeedId: "105668",
+    expectedCurrency: "USD",
+  });
+  assert.deepEqual(normalized, { ok: false, reason: "currency_mismatch" });
+});
+
 test("normalizes Legacy identity, price, availability, and optional descriptions", () => {
   const normalized = normalizeAwinLegacyProduct(record(), {
     advertiserId: "95201",
