@@ -453,6 +453,48 @@ const GIFTLAB_GENERIC_MATCH_WORDS = new Set([
   "photo",
 ]);
 
+const FANTASTIC_TEES_APPAREL_INTENT_WORDS = new Set([
+  "apparel", "hoodie", "shirt", "tee", "tshirt",
+]);
+const FANTASTIC_TEES_INTEREST_WORDS = new Set([
+  "accountant", "carpenter", "chef", "coder", "developer", "doctor",
+  "electrician", "engineer", "firefighter", "fishing", "funny", "gamer",
+  "gaming", "humor", "mechanic", "nurse", "plumber", "programmer",
+  "teacher", "welder", "woodworking", "bible", "christian", "christ",
+  "church", "faith", "god", "jesus", "prayer", "religious", "scripture",
+  "america", "american", "patriot", "patriotic", "usa", "democrat",
+  "election", "maga", "political", "politics", "president", "republican",
+]);
+const RELIGIOUS_INTENT_WORDS = new Set([
+  "bible", "christian", "christ", "church", "faith", "god", "jesus",
+  "prayer", "religious", "scripture",
+]);
+const PATRIOTIC_INTENT_WORDS = new Set([
+  "america", "american", "patriot", "patriotic", "usa",
+]);
+const POLITICAL_INTENT_WORDS = new Set([
+  "democrat", "election", "maga", "political", "politics", "president",
+  "republican",
+]);
+const TIDEWE_OUTDOOR_INTENT_WORDS = new Set([
+  "camping", "fishing", "hiking", "hunt", "hunter", "hunting", "outdoor",
+  "outdoors", "rangefinder", "wader", "waterfowl",
+]);
+const HUNTING_INTENT_WORDS = new Set([
+  "deer", "hunt", "hunter", "hunting", "turkey", "waterfowl",
+]);
+const GRABO_TOOL_INTENT_WORDS = new Set([
+  "carpentry", "diy", "drill", "handyman", "improvement",
+  "power", "tool", "tools", "woodworker", "woodworking",
+]);
+const TOOL_COMPATIBILITY_INTENT_WORDS = new Set([
+  "accessory", "adapter", "attachment", "battery", "charger", "compatible",
+  "part", "replacement", "spare",
+]);
+const SPECIALIZED_TOOL_INTENT_WORDS = new Set([
+  "industrial", "marine", "professional", "trade", "underwater",
+]);
+
 const TOKEN_ALIASES: Record<string, string> = {
   amplifiers: "amplifier",
   anglers: "angler",
@@ -477,6 +519,9 @@ const TOKEN_ALIASES: Record<string, string> = {
   reels: "reel",
   rods: "rod",
   speakers: "speaker",
+  shirts: "shirt",
+  tees: "tee",
+  tools: "tool",
   bicycle: "bike",
   bicycles: "bike",
   bikes: "bike",
@@ -486,6 +531,7 @@ const TOKEN_ALIASES: Record<string, string> = {
   subwoofers: "subwoofer",
   turntables: "turntable",
   waders: "wader",
+  woodworkers: "woodworker",
 };
 
 export type AwinCatalogProduct = {
@@ -1398,6 +1444,29 @@ export function getAwinProductDiversityKey(
       .trim();
     return `${product.advertiserId}:${baseTitle || product.externalProductId}`;
   }
+  if (
+    advertiser.matchingPolicy === "fantastic-tees-interest-apparel" ||
+    advertiser.matchingPolicy === "tidewe-outdoors"
+  ) {
+    const baseTitle = product.title
+      .replace(/\s+-\s+(?:black|blue|brown|camo|green|grey|gray|orange|pink|purple|red|tan|white|yellow)(?:\s*\/.*)?$/i, "")
+      .replace(/\s*\/\s*(?:xs|s|m|l|xl|xxl|xxxl|2xl|3xl|4xl|5xl|small|medium|large)\b.*$/i, "")
+      .replace(/\b(?:color|colour|size)\s*[:\-]?\s*[a-z0-9_-]+\b/gi, " ")
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return `${product.advertiserId}:${baseTitle || product.externalProductId}`;
+  }
+  if (advertiser.matchingPolicy === "grabo-tools") {
+    const baseTitle = product.title
+      .replace(/\s+-\s+(?:black|blue|green|orange|red|yellow)(?:\s*\/.*)?$/i, "")
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return `${product.advertiserId}:${baseTitle || product.externalProductId}`;
+  }
   if (advertiser.matchingPolicy === "love-is-a-rose") {
     const colorVariant = product.title.match(
       /^(24k\s+gold\s+trimmed\s+rose:\s*11\"\s+)(?:black|blue|brown|burgundy|cream|dark\s+blue|dark\s+green|green|light\s+blue|light\s+green|orange|peach|pink(?:\s+and\s+cream)?|purple(?:\s+cream)?|red(?:\s+and\s+cream)?|teal|white|yellow)(\s+rose)$/i,
@@ -1449,6 +1518,57 @@ function hasSpecificFanTeamMatch(
   );
 }
 
+function passesFantasticTeesCompatibility(
+  product: AwinCatalogProduct,
+  intent: SuggestionPolicyIntent,
+): boolean {
+  if (intent.fantasticTeesApparel.size === 0 || intent.fantasticTeesInterest.size === 0) {
+    return false;
+  }
+  const evidence = product.title;
+  if (/\b(?:bible|christian|christ|church|faith|god|jesus|prayer|scripture)\b/i.test(evidence) && intent.religious.size === 0) {
+    return false;
+  }
+  if (/\b(?:america|american|patriot|patriotic|usa|u\.s\.a\.)\b/i.test(evidence) && intent.patriotic.size === 0) {
+    return false;
+  }
+  if (/\b(?:democrat|election|maga|political|politics|president|republican)\b/i.test(evidence) && intent.political.size === 0) {
+    return false;
+  }
+  return true;
+}
+
+function passesTideWeCompatibility(
+  product: AwinCatalogProduct,
+  intent: SuggestionPolicyIntent,
+): boolean {
+  if (intent.tideweOutdoors.size === 0) return false;
+  const evidence = `${product.title} ${product.description ?? ""}`;
+  if (/\b(?:ammunition|ammo|arrowheads?|crossbows?|firearms?|guns?|knives?|rifles?|weapons?)\b/i.test(evidence)) {
+    return false;
+  }
+  if (/\b(?:hunt|hunter|hunting|deer|turkey|waterfowl)\b/i.test(evidence) && intent.hunting.size === 0) {
+    return false;
+  }
+  if (/\bwaders?\b/i.test(evidence) && intent.fishing.size === 0 && intent.hunting.size === 0) {
+    return false;
+  }
+  return true;
+}
+
+function passesGraboCompatibility(
+  product: AwinCatalogProduct,
+  intent: SuggestionPolicyIntent,
+): boolean {
+  if (intent.graboTools.size === 0) return false;
+  const evidence = `${product.title} ${product.description ?? ""}`;
+  const accessory = /\b(?:accessor(?:y|ies)|adapter|attachment|battery|batteries|charger|extension|pad|plate|replacement|spare|part|seal|filter)\b/i.test(product.title);
+  if (accessory && intent.toolCompatibility.size === 0) return false;
+  const specialized = /\b(?:industrial|marine|professional|trade|underwater)\b/i.test(evidence);
+  if (specialized && intent.specializedTool.size === 0) return false;
+  return true;
+}
+
 function passesAdvertiserPolicy(args: {
   advertiser: AwinAdvertiserConfig;
   product: AwinCatalogProduct;
@@ -1478,6 +1598,9 @@ function passesAdvertiserPolicy(args: {
   giftlabPersonalizedIntent: Set<string>;
   giftlabDeviceIntent: Set<string>;
   loveIsARoseIntent: Set<string>;
+  fantasticTeesIntent: SuggestionPolicyIntent;
+  tideweIntent: SuggestionPolicyIntent;
+  graboIntent: SuggestionPolicyIntent;
   memorialIntent: Set<string>;
   teamContextTokens: Set<string>;
   productTitleTokens: Set<string>;
@@ -1569,6 +1692,12 @@ function passesAdvertiserPolicy(args: {
         (!isGiftlabDeviceSpecificProduct(product.title) ||
           hasAny(args.giftlabDeviceIntent, args.productTitleTokens))
       );
+    case "fantastic-tees-interest-apparel":
+      return passesFantasticTeesCompatibility(product, args.fantasticTeesIntent);
+    case "tidewe-outdoors":
+      return passesTideWeCompatibility(product, args.tideweIntent);
+    case "grabo-tools":
+      return passesGraboCompatibility(product, args.graboIntent);
     case "standard":
       return true;
   }
@@ -1631,6 +1760,16 @@ type SuggestionPolicyIntent = {
   giftlabPersonalized: Set<string>;
   giftlabDevice: Set<string>;
   loveIsARose: Set<string>;
+  fantasticTeesApparel: Set<string>;
+  fantasticTeesInterest: Set<string>;
+  religious: Set<string>;
+  patriotic: Set<string>;
+  political: Set<string>;
+  tideweOutdoors: Set<string>;
+  hunting: Set<string>;
+  graboTools: Set<string>;
+  toolCompatibility: Set<string>;
+  specializedTool: Set<string>;
 };
 
 function getSuggestionPolicyIntent(
@@ -1705,6 +1844,31 @@ function getSuggestionPolicyIntent(
     ),
     giftlabDevice: intersection(suggestionIntentTokens, GIFTLAB_DEVICE_WORDS),
     loveIsARose: getLoveIsARoseIntent(suggestion, context),
+    fantasticTeesApparel: intersection(
+      suggestionIntentTokens,
+      FANTASTIC_TEES_APPAREL_INTENT_WORDS,
+    ),
+    fantasticTeesInterest: intersection(
+      suggestionIntentTokens,
+      FANTASTIC_TEES_INTEREST_WORDS,
+    ),
+    religious: intersection(suggestionIntentTokens, RELIGIOUS_INTENT_WORDS),
+    patriotic: intersection(suggestionIntentTokens, PATRIOTIC_INTENT_WORDS),
+    political: intersection(suggestionIntentTokens, POLITICAL_INTENT_WORDS),
+    tideweOutdoors: intersection(
+      suggestionIntentTokens,
+      TIDEWE_OUTDOOR_INTENT_WORDS,
+    ),
+    hunting: intersection(suggestionIntentTokens, HUNTING_INTENT_WORDS),
+    graboTools: intersection(suggestionIntentTokens, GRABO_TOOL_INTENT_WORDS),
+    toolCompatibility: intersection(
+      suggestionIntentTokens,
+      TOOL_COMPATIBILITY_INTENT_WORDS,
+    ),
+    specializedTool: intersection(
+      suggestionIntentTokens,
+      SPECIALIZED_TOOL_INTENT_WORDS,
+    ),
   };
 }
 
@@ -1760,6 +1924,12 @@ function policyCanMatchSuggestion(
       return intent.brkoxModel.size > 0;
     case "giftlab-personalized":
       return intent.giftlabPersonalized.size > 0;
+    case "fantastic-tees-interest-apparel":
+      return intent.fantasticTeesApparel.size > 0 && intent.fantasticTeesInterest.size > 0;
+    case "tidewe-outdoors":
+      return intent.tideweOutdoors.size > 0;
+    case "grabo-tools":
+      return intent.graboTools.size > 0;
     case "standard":
       return true;
   }
@@ -1943,6 +2113,9 @@ export function findBestAwinProductMatch(args: {
         giftlabPersonalizedIntent: policyIntent.giftlabPersonalized,
         giftlabDeviceIntent: policyIntent.giftlabDevice,
         loveIsARoseIntent: policyIntent.loveIsARose,
+        fantasticTeesIntent: policyIntent,
+        tideweIntent: policyIntent,
+        graboIntent: policyIntent,
         memorialIntent,
         teamContextTokens: union(titleTokens, interestTokens),
         productTitleTokens,
@@ -2008,6 +2181,22 @@ export function findBestAwinProductMatch(args: {
       /\b(?:slow cooker|waffle|kettle|toaster|popcorn|donut|cupcake|griddle|cookware|bakeware|coffee maker|espresso machine|frother)\b/i.test(
         product.title,
       );
+    const fantasticTeesTitleMatch =
+      advertiser.matchingPolicy === "fantastic-tees-interest-apparel" &&
+      policyIntent.fantasticTeesInterest.size > 0 &&
+      hasAny(policyIntent.fantasticTeesInterest, productTitleTokens);
+    const tideweTitleMatch =
+      advertiser.matchingPolicy === "tidewe-outdoors" &&
+      policyIntent.tideweOutdoors.size > 0 &&
+      /\b(?:boots?|hunting|jacket|rangefinder|waders?|waterproof)\b/i.test(
+        product.title,
+      );
+    const graboTitleMatch =
+      advertiser.matchingPolicy === "grabo-tools" &&
+      policyIntent.graboTools.size > 0 &&
+      /\b(?:drill|driver|grabo|gripster|power tool|saw|vacuum lifter)\b/i.test(
+        product.title,
+      );
     const strongAnchor =
       titleTitle.size >= 2 ||
       distinctiveTitleMatch ||
@@ -2017,6 +2206,9 @@ export function findBestAwinProductMatch(args: {
       beautyTitleMatch ||
       coffeeTitleMatch ||
       kitchenTitleMatch ||
+      fantasticTeesTitleMatch ||
+      tideweTitleMatch ||
+      graboTitleMatch ||
       (advertiser.matchingPolicy === "love-is-a-rose" &&
         policyIntent.loveIsARose.size > 0 &&
         titleTitle.size >= 1) ||
@@ -2037,6 +2229,9 @@ export function findBestAwinProductMatch(args: {
       (beautyTitleMatch ? 10 : 0) +
       (coffeeTitleMatch ? 10 : 0) +
       (kitchenTitleMatch ? 10 : 0) +
+      (fantasticTeesTitleMatch ? 10 : 0) +
+      (tideweTitleMatch ? 10 : 0) +
+      (graboTitleMatch ? 10 : 0) +
       (policyIntent.loveIsARose.size > 0 ? 4 : 0);
     if (score < MINIMUM_MATCH_SCORE) continue;
 

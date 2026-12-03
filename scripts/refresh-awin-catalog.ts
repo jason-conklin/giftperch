@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import {
   AWIN_ADVERTISERS,
   createAwinImportContext,
+  getConfiguredAwinFeeds,
   getImportEnabledAwinAdvertisers,
   snapshotSlug,
   type AwinAdvertiserConfig,
@@ -105,11 +106,19 @@ async function completeAttempt(
   attemptId: string,
   values: Record<string, unknown>,
 ): Promise<void> {
-  const { error } = await supabase
-    .from("affiliate_catalog_refresh_attempts")
-    .update({ ...values, completed_at: new Date().toISOString() })
-    .eq("id", attemptId);
-  if (error) throw new Error(`Could not complete refresh attempt: ${error.message}`);
+  let lastError = "unknown database error";
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const { error } = await supabase
+      .from("affiliate_catalog_refresh_attempts")
+      .update({ ...values, completed_at: new Date().toISOString() })
+      .eq("id", attemptId);
+    if (!error) return;
+    lastError = error.message;
+    if (attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1_000));
+    }
+  }
+  throw new Error(`Could not complete refresh attempt: ${lastError}`);
 }
 
 async function downloadLegacySource(url: string, outputPath: string): Promise<void> {
@@ -137,7 +146,11 @@ async function createSnapshot(options: {
   const { advertiser, workspace, publisherId, apiToken, dataFeedKey, loadLegacyFeedList } = options;
   const context = createAwinImportContext(publisherId, advertiser);
   const slug = snapshotSlug(advertiser);
-  if (advertiser.feed?.format !== "legacy-csv-gzip") {
+  const configuredFeeds = getConfiguredAwinFeeds(advertiser);
+  const legacyFeeds = configuredFeeds.filter(
+    (feed) => feed.format === "legacy-csv-gzip",
+  );
+  if (legacyFeeds.length === 0) {
     const snapshotPath = path.join(workspace, `${slug}.jsonl`);
     const metadata = await downloadAndValidateAwinSnapshot({
       context,
@@ -149,32 +162,40 @@ async function createSnapshot(options: {
     return { path: snapshotPath, metadata };
   }
 
-  const feedId = advertiser.feed.feedId?.trim();
-  const language = advertiser.feed.language?.trim();
-  if (!feedId || !language) {
-    throw new Error(`Legacy feed identity is incomplete for ${advertiser.displayName}.`);
+  if (legacyFeeds.length !== configuredFeeds.length) {
+    throw new Error(`Mixed Awin feed formats are unsupported for ${advertiser.displayName}.`);
   }
-  let legacyUrl: string;
-  try {
-    const feed = resolveAwinLegacyFeed(await loadLegacyFeedList(), {
-      advertiserId: advertiser.advertiserId,
-      feedId,
-      expectedLanguage: language,
-      dataFeedKey,
-    });
-    legacyUrl = feed.downloadUrl;
-  } catch (error) {
-    const envName = LEGACY_URL_ENV[advertiser.key];
-    const override = envName ? process.env[envName]?.trim() : "";
-    if (!override) throw error;
-    legacyUrl = validateAwinLegacyDownloadUrl(override, { dataFeedKey, feedId });
+  const feedList = await loadLegacyFeedList();
+  const sourcePaths: string[] = [];
+  for (const [index, configuredFeed] of legacyFeeds.entries()) {
+    const feedId = configuredFeed.feedId?.trim();
+    const language = configuredFeed.language?.trim();
+    if (!feedId || !language) {
+      throw new Error(`Legacy feed identity is incomplete for ${advertiser.displayName}.`);
+    }
+    let legacyUrl: string;
+    try {
+      const feed = resolveAwinLegacyFeed(feedList, {
+        advertiserId: advertiser.advertiserId,
+        feedId,
+        expectedLanguage: language,
+        dataFeedKey,
+      });
+      legacyUrl = feed.downloadUrl;
+    } catch (error) {
+      const envName = legacyFeeds.length === 1 ? LEGACY_URL_ENV[advertiser.key] : undefined;
+      const override = envName ? process.env[envName]?.trim() : "";
+      if (!override) throw error;
+      legacyUrl = validateAwinLegacyDownloadUrl(override, { dataFeedKey, feedId });
+    }
+    const sourcePath = path.join(workspace, `${slug}-${index + 1}-source.csv.gz`);
+    await downloadLegacySource(legacyUrl, sourcePath);
+    sourcePaths.push(sourcePath);
   }
-  const sourcePath = path.join(workspace, `${slug}-source.csv.gz`);
-  await downloadLegacySource(legacyUrl, sourcePath);
   const snapshotPath = path.join(workspace, `${slug}.csv.gz`);
   const metadata = await createAndValidateAwinLegacySnapshot({
     context,
-    sourcePath,
+    sourcePaths,
     outputPath: snapshotPath,
     workspace: process.cwd(),
   });
@@ -219,7 +240,11 @@ async function refreshAdvertiser(options: {
   apiToken: string;
   dataFeedKey: string;
   loadLegacyFeedList: () => Promise<AwinLegacyFeedListEntry[]>;
-}): Promise<{ advertiser: string; status: "succeeded" | "failed"; diagnostic?: string }> {
+}): Promise<{
+  advertiser: string;
+  status: "succeeded" | "succeeded_with_warnings" | "failed";
+  diagnostic?: string;
+}> {
   const { supabase, advertiser, publisherId, apiToken, dataFeedKey, loadLegacyFeedList } = options;
   const attemptId = await createAttempt(supabase, advertiser);
   const workspace = await mkdtemp(path.join(os.tmpdir(), `giftperch-awin-${snapshotSlug(advertiser)}-`));
@@ -228,8 +253,20 @@ async function refreshAdvertiser(options: {
       advertiser, workspace, publisherId, apiToken, dataFeedKey, loadLegacyFeedList,
     });
     const result = await runImport(advertiser, snapshotPath);
-    await completeAttempt(supabase, attemptId, {
-      status: "succeeded",
+    const cleanupWarnings = Array.isArray(result.cleanupWarnings)
+      ? result.cleanupWarnings
+          .map((warning) =>
+            warning && typeof warning === "object" && "message" in warning
+              ? sanitizedMessage(new Error(String(warning.message)))
+              : "",
+          )
+          .filter(Boolean)
+      : [];
+    const status = cleanupWarnings.length > 0
+      ? "succeeded_with_warnings"
+      : "succeeded";
+    const attemptValues = {
+      status,
       feed_observed_at: metadata.downloadedAt,
       feed_fingerprint: metadata.sha256,
       feed_format: metadata.format ?? "enhanced-jsonl",
@@ -237,8 +274,30 @@ async function refreshAdvertiser(options: {
       record_count: result.recordsRead,
       valid_count: result.validProducts,
       activated_count: result.activatedProducts,
-    });
-    return { advertiser: advertiser.displayName, status: "succeeded" };
+      diagnostic: cleanupWarnings.length > 0
+        ? cleanupWarnings.join("; ").slice(0, 1_000)
+        : null,
+    };
+    try {
+      await completeAttempt(supabase, attemptId, attemptValues);
+    } catch (error) {
+      const diagnostic = [
+        ...cleanupWarnings,
+        `Catalog activated, but refresh-attempt reporting failed: ${sanitizedMessage(error)}`,
+      ].join("; ").slice(0, 1_000);
+      return {
+        advertiser: advertiser.displayName,
+        status: "succeeded_with_warnings",
+        diagnostic,
+      };
+    }
+    return {
+      advertiser: advertiser.displayName,
+      status,
+      ...(cleanupWarnings.length > 0
+        ? { diagnostic: cleanupWarnings.join("; ").slice(0, 1_000) }
+        : {}),
+    };
   } catch (error) {
     const diagnostic = sanitizedMessage(error);
     await completeAttempt(supabase, attemptId, { status: "failed", diagnostic });

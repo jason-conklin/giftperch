@@ -15,6 +15,7 @@ import {
   type AffiliateProductImportRepository,
   type AwinImportContext,
   type AwinFeedObservation,
+  type ImportFinalizationResult,
   type ImportStats,
 } from "../src/server/awin/types";
 import {
@@ -22,7 +23,10 @@ import {
   resolveAwinAdvertiser,
 } from "../src/server/awin/advertisers";
 import { classificationStagingFields } from "../src/server/awin/classificationPersistence";
-import { finalizeChunkedAwinImport } from "../src/server/awin/chunkedImportFinalization";
+import {
+  committedAwinActivationCount,
+  finalizeChunkedAwinImport,
+} from "../src/server/awin/chunkedImportFinalization";
 
 const REQUEST_TIMEOUT_MS = 120_000;
 // Keep each database call below the hosted statement timeout. Large catalogs
@@ -30,6 +34,7 @@ const REQUEST_TIMEOUT_MS = 120_000;
 // prepared successfully.
 const PREPARE_BATCH_SIZE = 100;
 const CLEANUP_BATCH_SIZE = 250;
+const ACTIVATION_RETRY_DELAYS_MS = [1_000, 3_000] as const;
 
 type ResumableImportRepository = AffiliateProductImportRepository & {
   resumeImport(importId: string, context: AwinImportContext): Promise<ImportStats>;
@@ -76,6 +81,13 @@ function sanitizedMessage(error: unknown): string {
     )
     .replace(/https?:\/\/\S+/gi, "[url]")
     .slice(0, 500);
+}
+
+function isRetryableActivationError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : "";
+  return /statement timeout|deadlock detected|could not serialize access|lock timeout/i.test(
+    message,
+  );
 }
 
 class SupabaseImportRepository implements AffiliateProductImportRepository {
@@ -134,7 +146,10 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
     if (error) throw new Error(error.message);
   }
 
-  async finalizeImport(importId: string, stats: ImportStats): Promise<number> {
+  async finalizeImport(
+    importId: string,
+    stats: ImportStats,
+  ): Promise<ImportFinalizationResult> {
     const { error: statsError } = await this.supabase
       .from("affiliate_product_imports")
       .update({
@@ -160,7 +175,19 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
           "activate_prepared_affiliate_product_import",
           { p_import_id: importId },
         );
-        if (error) throw new Error(error.message);
+        if (error) {
+          // A response can fail after PostgreSQL commits the pointer swap.
+          // Reconcile before retrying so a committed activation is never
+          // reported as an import failure.
+          const { data: committed } = await this.supabase
+            .from("affiliate_product_imports")
+            .select("status, catalog_active, valid_count")
+            .eq("id", importId)
+            .maybeSingle();
+          const committedCount = committedAwinActivationCount(committed);
+          if (committedCount !== null) return committedCount;
+          throw new Error(error.message);
+        }
         return Number(data ?? 0);
       },
       cleanupPreparedChunk: async () => {
@@ -172,6 +199,11 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
         return Number(data ?? 0);
       },
       cleanupInactiveSnapshots: () => this.cleanupInactiveSnapshots(importId),
+      isRetryableActivationError,
+      waitBeforeActivationRetry: async (attempt) => {
+        const delay = ACTIVATION_RETRY_DELAYS_MS[attempt - 1] ?? 3_000;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      },
     });
   }
 
@@ -212,22 +244,41 @@ class SupabaseImportRepository implements AffiliateProductImportRepository {
       .single();
     if (currentError || !current) throw new Error("Could not read the activated import scope.");
 
-    const { data: inactiveImports, error: inactiveError } = await this.supabase
+    const { data: completedImports, error: completedError } = await this.supabase
       .from("affiliate_product_imports")
-      .select("id")
+      .select("id, status, catalog_active")
       .eq("provider", current.provider)
       .eq("advertiser_id", current.advertiser_id)
       .eq("locale", current.locale)
-      .eq("status", "completed")
-      .eq("catalog_active", false);
-    if (inactiveError) throw new Error(inactiveError.message);
+      .in("status", ["completed", "failed"]);
+    if (completedError) throw new Error(completedError.message);
 
-    for (const inactiveImport of inactiveImports ?? []) {
-      const inactiveImportId = String(inactiveImport.id);
+    for (const completedImport of completedImports ?? []) {
+      const completedImportId = String(completedImport.id);
+      if (completedImport.status === "failed") {
+        while (true) {
+          const { data, error } = await this.supabase.rpc(
+            "cleanup_abandoned_affiliate_product_import_chunk",
+            { p_import_id: completedImportId, p_batch_size: CLEANUP_BATCH_SIZE },
+          );
+          if (error) throw new Error(error.message);
+          if (Number(data ?? 0) === 0) break;
+        }
+        continue;
+      }
+      while (true) {
+        const { data, error } = await this.supabase.rpc(
+          "cleanup_prepared_affiliate_product_import_chunk",
+          { p_import_id: completedImportId, p_batch_size: CLEANUP_BATCH_SIZE },
+        );
+        if (error) throw new Error(error.message);
+        if (Number(data ?? 0) === 0) break;
+      }
+      if (completedImport.catalog_active === true) continue;
       while (true) {
         const { data, error } = await this.supabase.rpc(
           "cleanup_inactive_affiliate_catalog_chunk",
-          { p_import_id: inactiveImportId, p_batch_size: PREPARE_BATCH_SIZE },
+          { p_import_id: completedImportId, p_batch_size: PREPARE_BATCH_SIZE },
         );
         if (error) throw new Error(error.message);
         if (Number(data ?? 0) === 0) break;
@@ -356,6 +407,10 @@ async function main() {
         {
           importId: result.importId,
           activatedProducts: result.activatedProducts,
+          cleanupWarnings: result.cleanupWarnings.map((warning) => ({
+            ...warning,
+            message: sanitizedMessage(new Error(warning.message)),
+          })),
           snapshotSha256: validatedSnapshot.sha256,
           ...result.stats,
         },
@@ -368,10 +423,19 @@ async function main() {
 
   if (repository && resumeImportId) {
     const stats = await repository.resumeImport(resumeImportId, context);
-    const activatedProducts = await repository.finalizeImport(resumeImportId, stats);
+    const finalization = await repository.finalizeImport(resumeImportId, stats);
     console.log(
       JSON.stringify(
-        { importId: resumeImportId, activatedProducts, resumed: true, ...stats },
+        {
+          importId: resumeImportId,
+          activatedProducts: finalization.activatedProducts,
+          cleanupWarnings: finalization.cleanupWarnings.map((warning) => ({
+            ...warning,
+            message: sanitizedMessage(new Error(warning.message)),
+          })),
+          resumed: true,
+          ...stats,
+        },
         null,
         2,
       ),

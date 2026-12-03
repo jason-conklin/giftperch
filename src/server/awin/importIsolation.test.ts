@@ -6,6 +6,7 @@ import {
   type AffiliateProduct,
   type AffiliateProductImportRepository,
   type AwinImportContext,
+  type ImportFinalizationResult,
 } from "./types";
 import type { AwinAdvertiserConfig } from "./advertisers";
 
@@ -67,13 +68,13 @@ class IsolatedRepository implements AffiliateProductImportRepository {
     this.staged.get(importId)?.push(...products);
   }
 
-  async finalizeImport(importId: string): Promise<number> {
+  async finalizeImport(importId: string): Promise<ImportFinalizationResult> {
     const importContext = this.contexts.get(importId);
     const products = this.staged.get(importId) ?? [];
     assert.ok(importContext);
     const scope = `${importContext.advertiserId}:${importContext.locale}`;
     this.active.set(scope, [...products]);
-    return products.length;
+    return { activatedProducts: products.length, cleanupWarnings: [] };
   }
 
   async failImport(importId: string) {

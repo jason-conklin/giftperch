@@ -1,4 +1,4 @@
-export const PRODUCT_CLASSIFICATION_VERSION = 2;
+export const PRODUCT_CLASSIFICATION_VERSION = 3;
 
 export const PRODUCT_PRIMARY_CATEGORIES = [
   "personalized_gifts",
@@ -68,6 +68,22 @@ export const PRODUCT_FACETS = [
   "coffee_accessory",
   "kitchen_appliance",
   "baking",
+  "novelty_apparel",
+  "humor",
+  "occupation",
+  "religious",
+  "patriotic",
+  "political",
+  "hunting",
+  "outdoor_apparel",
+  "waders",
+  "heated_clothing",
+  "footwear",
+  "diy",
+  "woodworking",
+  "power_tool",
+  "tool_accessory",
+  "replacement_part",
 ] as const;
 
 export type ProductFacet = (typeof PRODUCT_FACETS)[number];
@@ -155,6 +171,20 @@ const TITLE_RULES: readonly Rule[] = [
   { facet: "baking", category: "home_kitchen", pattern: /\b(?:baking|bakeware|cake decorating|cupcake|donut|waffle)\b/i, weight: 7 },
   { facet: "tech_accessory", category: "tech_gadgets", pattern: /\b(?:airpods?|earphone case|phone case|charging)\b/i, weight: 7 },
   { facet: "apparel", category: "clothing_accessories", pattern: /\b(?:t-?shirt|hoodie|swimsuit|bikini|slippers?|shoes?)\b/i, weight: 7 },
+  { facet: "novelty_apparel", category: "clothing_accessories", pattern: /\b(?:graphic|novelty|funny|humou?ro?us)\s+(?:t-?shirts?|tees?|hoodies?)\b|\b(?:t-?shirts?|tees?)\s+(?:for|about)\s+(?:a|an|the)?\s*[a-z]/i, weight: 8 },
+  { facet: "humor", category: "clothing_accessories", pattern: /\b(?:funny|humou?r|sarcastic|joke|pun)\b/i, weight: 5 },
+  { facet: "occupation", category: "clothing_accessories", pattern: /\b(?:accountant|carpenter|chef|coder|developer|doctor|electrician|engineer|firefighter|mechanic|nurse|plumber|programmer|teacher|welder)\b/i, weight: 5 },
+  { facet: "religious", category: "clothing_accessories", pattern: /\b(?:bible|biblical|christian|christ|church|faith|god|jesus|prayer|scripture)\b/i, weight: 6 },
+  { facet: "patriotic", category: "clothing_accessories", pattern: /\b(?:america|american|patriot|patriotic|usa|u\.s\.a\.|stars and stripes)\b/i, weight: 6 },
+  { facet: "political", category: "clothing_accessories", pattern: /\b(?:democrat|republican|election|political|politics|president|maga)\b/i, weight: 6 },
+  { facet: "waders", category: "sports_outdoors", pattern: /\bwaders?\b/i, weight: 8 },
+  { facet: "hunting", category: "sports_outdoors", pattern: /\b(?:hunt|hunter|hunting|deer|waterfowl|turkey)\b/i, weight: 7 },
+  { facet: "heated_clothing", category: "clothing_accessories", pattern: /\bheated\s+(?:jacket|vest|coat|hoodie|gloves?|socks?|apparel|clothing)\b/i, weight: 8 },
+  { facet: "outdoor_apparel", category: "clothing_accessories", pattern: /\b(?:outdoor|hunting|fishing|waterproof)\s+(?:apparel|clothing|jacket|coat|pants|trousers|suit|vest)\b/i, weight: 7 },
+  { facet: "footwear", category: "clothing_accessories", pattern: /\b(?:boots?|footwear|shoes?)\b/i, weight: 7 },
+  { facet: "woodworking", category: "hobbies_entertainment", pattern: /\b(?:carpentry|woodworker|woodworking)\b/i, weight: 8 },
+  { facet: "power_tool", category: "hobbies_entertainment", pattern: /\b(?:power\s+tools?|cordless\s+(?:drill|driver|saw)|drill|impact driver|vacuum lifter|grabo)\b/i, weight: 8 },
+  { facet: "diy", category: "hobbies_entertainment", pattern: /\b(?:diy|do[- ]it[- ]yourself|home improvement|handyman)\b/i, weight: 7 },
   { facet: "baby", category: "kids_baby", pattern: /\b(?:baby|infant|newborn|toddler)\b/i, weight: 7 },
   { facet: "personalized", category: "personalized_gifts", pattern: /\b(?:personalized|customi[sz]ed|custom)\b/i, weight: 5 },
   { facet: "engraved", category: "personalized_gifts", pattern: /\b(?:engraved|monogram|initial)\b/i, weight: 6 },
@@ -270,6 +300,30 @@ export function classifyAffiliateProduct(
   if (input.advertiserId?.trim() === "95201") {
     for (const [category, facet] of GIFTLAB_CATEGORY_RULES[rawCategory.toLowerCase()] ?? []) {
       addEvidence(facet, category, "merchant_category", [rawCategory], 3);
+    }
+  }
+
+  if (input.advertiserId?.trim() === "126623" && /\b(?:apparel|shirts?|t-?shirts?|tops?|hoodies?)\b/i.test(`${rawCategory} ${title}`)) {
+    addEvidence("apparel", "clothing_accessories", "merchant_category", [rawCategory || "apparel"], 7);
+    addEvidence("novelty_apparel", "clothing_accessories", "merchant_category", [rawCategory || "apparel"], 6);
+  }
+  if (input.advertiserId?.trim() === "78182") {
+    if (/\bwaders?\b/i.test(`${rawCategory} ${title}`)) {
+      addEvidence("waders", "sports_outdoors", "merchant_category", [rawCategory || "waders"], 8);
+    }
+    if (/\b(?:hunting|outdoor|waterproof)\b/i.test(`${rawCategory} ${title}`)) {
+      addEvidence("outdoor_apparel", "clothing_accessories", "merchant_category", [rawCategory || "outdoor"], 5);
+    }
+  }
+  if (input.advertiserId?.trim() === "129497") {
+    addEvidence("diy", "hobbies_entertainment", "merchant_category", [rawCategory || "tools"], 4);
+    if (/\b(?:accessor(?:y|ies)|adapter|attachment|battery|charger|pad|plate|replacement|spare|part)\b/i.test(`${rawCategory} ${title}`)) {
+      addEvidence("tool_accessory", "hobbies_entertainment", "merchant_category", [rawCategory || "tool accessory"], 6);
+      if (/\b(?:replacement|spare|repair|part)\b/i.test(`${rawCategory} ${title}`)) {
+        addEvidence("replacement_part", "hobbies_entertainment", "merchant_category", [rawCategory || "replacement part"], 7);
+      }
+    } else {
+      addEvidence("power_tool", "hobbies_entertainment", "merchant_category", [rawCategory || "power tool"], 7);
     }
   }
 

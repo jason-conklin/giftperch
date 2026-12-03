@@ -9,6 +9,7 @@ import {
   type AwinImportContext,
   type AwinFeedObservation,
   type FeedInspection,
+  type ImportCleanupWarning,
   type ImportStats,
 } from "./types";
 
@@ -47,7 +48,12 @@ export async function runAwinProductImport(options: {
   minimumValidProducts?: number;
   normalizeProduct?: AwinProductNormalizer;
   observation?: AwinFeedObservation;
-}): Promise<{ importId: string; activatedProducts: number; stats: ImportStats }> {
+}): Promise<{
+  importId: string;
+  activatedProducts: number;
+  cleanupWarnings: ImportCleanupWarning[];
+  stats: ImportStats;
+}> {
   const advertiser = assertAwinImportContext(
     options.context,
     options.advertiserRegistry,
@@ -130,11 +136,16 @@ export async function runAwinProductImport(options: {
       );
     }
 
-    const activatedProducts = await options.repository.finalizeImport(
+    const finalization = await options.repository.finalizeImport(
       importId,
       stats,
     );
-    return { importId, activatedProducts, stats };
+    return {
+      importId,
+      activatedProducts: finalization.activatedProducts,
+      cleanupWarnings: finalization.cleanupWarnings,
+      stats,
+    };
   } catch (error) {
     await options.repository.failImport(
       importId,

@@ -37,6 +37,12 @@ const REQUEST_FACET_RULES: readonly RequestFacetRule[] = [
   { pattern: /\b(?:lego|building blocks?|brick(?:s)?|model building|model making|technic)\b/i, facets: ["model_building"] },
   { pattern: /\b(?:display frame|display case|display stand|wall display|acrylic display)\b/i, facets: ["display_accessory"] },
   { pattern: /\b(?:technology|tech|phone|computer)\b/i, facets: ["tech_accessory"] },
+  { pattern: /\b(?:funny|humou?r|novelty|graphic)\s+(?:shirt|tee|hoodie)|\b(?:shirt|tee|hoodie)\b/i, facets: ["novelty_apparel", "apparel", "humor"] },
+  { pattern: /\b(?:hunting|hunter|deer|waterfowl)\b/i, facets: ["hunting", "outdoor_apparel"] },
+  { pattern: /\b(?:waders?|fly fishing)\b/i, facets: ["waders", "fishing"] },
+  { pattern: /\b(?:heated jacket|heated vest|heated clothing)\b/i, facets: ["heated_clothing", "outdoor_apparel"] },
+  { pattern: /\b(?:diy|home improvement|woodworking|carpentry|power tools?|cordless drill)\b/i, facets: ["diy", "woodworking", "power_tool"] },
+  { pattern: /\b(?:replacement part|spare part|tool battery|tool charger|tool accessory)\b/i, facets: ["replacement_part", "tool_accessory"] },
 ];
 
 function normalizedText(value: string): string {

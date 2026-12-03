@@ -31,6 +31,16 @@ export type ImportStats = {
   skippedProducts: number;
 };
 
+export type ImportCleanupWarning = {
+  stage: "staging" | "inactive_snapshots";
+  message: string;
+};
+
+export type ImportFinalizationResult = {
+  activatedProducts: number;
+  cleanupWarnings: ImportCleanupWarning[];
+};
+
 export type AwinFeedObservation = {
   observedAt: string;
   fingerprint: string;
@@ -62,7 +72,10 @@ export interface AffiliateProductImportRepository {
     minimumRetentionRatio?: number,
   ): Promise<string>;
   stageProducts(importId: string, products: AffiliateProduct[]): Promise<void>;
-  finalizeImport(importId: string, stats: ImportStats): Promise<number>;
+  finalizeImport(
+    importId: string,
+    stats: ImportStats,
+  ): Promise<ImportFinalizationResult>;
   failImport(
     importId: string,
     stats: ImportStats,

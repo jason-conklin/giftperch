@@ -40,4 +40,18 @@ In GitHub, open **Actions > Refresh Awin product catalog > Run workflow**. Leave
 
 The feed list is downloaded at most once per process and shared by all selected legacy advertisers. Each merchant still receives its own snapshot validation and atomic staged import. A failed download or validation records an isolated failed refresh attempt and leaves that merchant's active catalog unchanged.
 
+An advertiser may configure multiple legacy feed IDs. Every feed is resolved and validated independently, then the gzip members are combined into one advertiser snapshot and activated by one catalog-pointer swap. Multi-feed external IDs are namespaced by feed ID, preventing collisions while recommendation-family deduplication can still collapse equivalent products. A partial multi-feed download or validation failure cannot replace the active catalog.
+
 Legacy validation requires the configured advertiser ID, feed ID, English language, Awin legacy format, USD product currency, required CSV columns, valid stock state, and valid Awin affiliate tracking links. Download URLs are restricted to `https://productdata.awin.com` and credentials/URLs are redacted from diagnostics.
+
+## Finalization and cleanup
+
+Preparation is committed in bounded chunks and activation remains one atomic catalog-pointer transaction. Transient activation timeouts, deadlocks, lock timeouts, and serialization failures are retried without restaging products. The retention guard is evaluated against the active import's recorded validated count.
+
+Staging and historical-snapshot cleanup happen only after activation. A cleanup failure records the refresh as `succeeded_with_warnings`, retaining the import ID, observation timestamp, fingerprint, and activation count. Cleanup is retried on the next successful refresh. Historical deletion is restricted to completed imports whose `catalog_active` flag is false; it cannot target the active catalog.
+
+The production workflow remains serialized by its GitHub Actions concurrency group, has a five-hour job limit, and runs daily at `06:41 UTC`.
+
+## Pending advertiser terms review
+
+Fantastic Tees (`126623`), TideWe (`78182`), and GRABO (`129497`, feeds `118332` and `118395`) are configured with classification, matching, validation, and multi-feed safeguards but remain disabled. Before enabling them, review each joined programme's Awin terms for product-feed use, automated or AI-assisted recommendations, paid-search and promotional restrictions, and any content-specific restrictions. Smallable is not configured for import in this phase.

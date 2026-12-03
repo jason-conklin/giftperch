@@ -245,3 +245,46 @@ test("classifies coffee equipment and practical kitchen appliances", () => {
   assert.ok(baking.facets.includes("kitchen_appliance"));
   assert.ok(baking.facets.includes("baking"));
 });
+
+test("classifies interest apparel without inferring sensitive recipient beliefs", () => {
+  const occupation = classifyAffiliateProduct({
+    advertiserId: "126623",
+    title: "Funny Programmer Graphic T-Shirt",
+    rawMerchantCategory: "Shirts & Tops",
+  });
+  const faith = classifyAffiliateProduct({
+    advertiserId: "126623",
+    title: "Faith Over Fear Christian Tee",
+    rawMerchantCategory: "Shirts & Tops",
+  });
+
+  assert.ok(occupation.facets.includes("novelty_apparel"));
+  assert.ok(occupation.facets.includes("occupation"));
+  assert.ok(occupation.facets.includes("humor"));
+  assert.ok(faith.facets.includes("religious"));
+});
+
+test("classifies TideWe outdoor product types and GRABO tool roles", () => {
+  const waders = classifyAffiliateProduct({
+    advertiserId: "78182",
+    title: "Waterproof Fishing Waders with Boots",
+    rawMerchantCategory: "Hunting & Fishing > Waders",
+  });
+  const tool = classifyAffiliateProduct({
+    advertiserId: "129497",
+    title: "GRABO Pro Cordless Vacuum Lifter",
+    rawMerchantCategory: "Power Tools",
+  });
+  const battery = classifyAffiliateProduct({
+    advertiserId: "129497",
+    title: "Replacement Battery for GRABO Pro",
+    rawMerchantCategory: "Power Tool Accessories",
+  });
+
+  assert.ok(waders.facets.includes("waders"));
+  assert.ok(waders.facets.includes("footwear"));
+  assert.ok(tool.facets.includes("power_tool"));
+  assert.ok(tool.facets.includes("diy"));
+  assert.ok(battery.facets.includes("tool_accessory"));
+  assert.ok(battery.facets.includes("replacement_part"));
+});

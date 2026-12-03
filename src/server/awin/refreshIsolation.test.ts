@@ -18,3 +18,16 @@ test("catalog refresh isolates merchant failures and continues in order", async 
     "succeeded", "failed", "succeeded",
   ]);
 });
+
+test("catalog refresh preserves successful warning outcomes without treating them as failures", async () => {
+  const results = await runIsolatedAwinRefreshes({
+    advertisers: ["cleanup-warning", "healthy"],
+    refresh: async (advertiser) => advertiser === "cleanup-warning"
+      ? { advertiser, status: "succeeded_with_warnings" as const, diagnostic: "cleanup retryable" }
+      : { advertiser, status: "succeeded" as const },
+  });
+
+  assert.deepEqual(results.map((result) => result.status), [
+    "succeeded_with_warnings", "succeeded",
+  ]);
+});

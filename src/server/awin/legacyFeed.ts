@@ -27,6 +27,7 @@ export type AwinLegacyCsvRecord = Record<string, string>;
 
 export type LegacyFeedIdentityOptions = {
   expectedFeedId?: string;
+  expectedFeedIds?: readonly string[];
 };
 
 type CsvParserState = "unquoted" | "quoted" | "after-quote";
@@ -46,14 +47,23 @@ function normalizeExpectedFeedId(value: string | undefined): string | null {
   return feedId;
 }
 
+function normalizeExpectedFeedIds(options: LegacyFeedIdentityOptions): Set<string> {
+  const values = [
+    ...(options.expectedFeedId ? [options.expectedFeedId] : []),
+    ...(options.expectedFeedIds ?? []),
+  ];
+  const normalized = values.map((value) => normalizeExpectedFeedId(value));
+  return new Set(normalized.filter((value): value is string => value !== null));
+}
+
 function legacyFeedIdError(
   feedId: string | undefined,
-  expectedFeedId: string,
+  expectedFeedIds: ReadonlySet<string>,
 ): "missing_legacy_feed_id" | "invalid_legacy_feed_id" | "legacy_feed_mismatch" | null {
   const normalized = feedId?.trim() ?? "";
   if (!normalized) return "missing_legacy_feed_id";
   if (!/^\d+$/.test(normalized)) return "invalid_legacy_feed_id";
-  return normalized === expectedFeedId ? null : "legacy_feed_mismatch";
+  return expectedFeedIds.has(normalized) ? null : "legacy_feed_mismatch";
 }
 
 function normalizeHttpsUrl(value: unknown): string | null {
@@ -210,7 +220,7 @@ export async function* parseAwinLegacyCsvStream(
 ): AsyncGenerator<AwinLegacyCsvRecord> {
   let headers: string[] | null = null;
   let rowNumber = 0;
-  const expectedFeedId = normalizeExpectedFeedId(options.expectedFeedId);
+  const expectedFeedIds = normalizeExpectedFeedIds(options);
 
   for await (const row of parseCsvRows(stream)) {
     rowNumber += 1;
@@ -220,7 +230,7 @@ export async function* parseAwinLegacyCsvStream(
         index === 0 ? value.replace(/^\uFEFF/, "").trim() : value.trim(),
       );
       const available = new Set(headers);
-      const requiredColumns = expectedFeedId
+      const requiredColumns = expectedFeedIds.size > 0
         ? [...LEGACY_AWIN_REQUIRED_COLUMNS, LEGACY_AWIN_FEED_ID_COLUMN]
         : LEGACY_AWIN_REQUIRED_COLUMNS;
       const missing = requiredColumns.filter(
@@ -233,6 +243,12 @@ export async function* parseAwinLegacyCsvStream(
       }
       continue;
     }
+    if (
+      row.length === headers.length &&
+      row.every((value, index) => value.trim() === headers?.[index])
+    ) {
+      continue;
+    }
     if (row.length !== headers.length) {
       throw new AwinFeedError(
         `Awin Legacy CSV row ${rowNumber} has ${row.length} fields; expected ${headers.length}.`,
@@ -241,10 +257,10 @@ export async function* parseAwinLegacyCsvStream(
     const record = Object.fromEntries(
       headers.map((header, index) => [header, row[index]]),
     );
-    if (expectedFeedId) {
+    if (expectedFeedIds.size > 0) {
       const reason = legacyFeedIdError(
         record[LEGACY_AWIN_FEED_ID_COLUMN],
-        expectedFeedId,
+        expectedFeedIds,
       );
       if (reason) {
         throw new AwinFeedError(
@@ -286,6 +302,8 @@ export function normalizeAwinLegacyProduct(
     locale: string;
     importedAt: string;
     expectedLegacyFeedId?: string;
+    expectedLegacyFeedIds?: readonly string[];
+    namespaceLegacyFeedId?: boolean;
     expectedCurrency?: string;
     imagePreference?: "aw-first" | "merchant-first";
   },
@@ -299,19 +317,27 @@ export function normalizeAwinLegacyProduct(
     return { ok: false, reason: "record_not_object" };
   }
   const legacyRecord = record as AwinLegacyCsvRecord;
-  const expectedFeedId = normalizeExpectedFeedId(options.expectedLegacyFeedId);
+  const expectedFeedIds = normalizeExpectedFeedIds({
+    expectedFeedId: options.expectedLegacyFeedId,
+    expectedFeedIds: options.expectedLegacyFeedIds,
+  });
   const merchantId = normalizeRequiredText(legacyRecord.merchant_id);
   if (merchantId !== options.advertiserId) {
     return { ok: false, reason: "advertiser_mismatch" };
   }
-  if (expectedFeedId) {
+  if (expectedFeedIds.size > 0) {
     const reason = legacyFeedIdError(
       legacyRecord[LEGACY_AWIN_FEED_ID_COLUMN],
-      expectedFeedId,
+      expectedFeedIds,
     );
     if (reason) return { ok: false, reason };
   }
-  const externalProductId = normalizeRequiredText(legacyRecord.aw_product_id);
+  const rawExternalProductId = normalizeRequiredText(legacyRecord.aw_product_id);
+  const recordFeedId = normalizeRequiredText(legacyRecord[LEGACY_AWIN_FEED_ID_COLUMN]);
+  const externalProductId =
+    rawExternalProductId && options.namespaceLegacyFeedId && recordFeedId
+      ? `${recordFeedId}:${rawExternalProductId}`
+      : rawExternalProductId;
   const title = normalizeRequiredText(legacyRecord.product_name);
   const merchantName = normalizeRequiredText(legacyRecord.merchant_name);
   const currency = normalizeRequiredText(legacyRecord.currency)?.toUpperCase();

@@ -2281,3 +2281,127 @@ test("enrichment passes the union of eligible advertisers to the shared catalog 
   assert.equal(enriched[0].productMatch?.advertiserId, "89509");
   assert.equal(enriched[1].productMatch?.advertiserId, "90759");
 });
+
+test("Fantastic Tees requires apparel plus a concrete interest and gates sensitive designs", () => {
+  const advertiser: AwinAdvertiserConfig = {
+    key: "fantastic-tees-test", advertiserId: "126623", displayName: "Fantastic Tees (US)",
+    locale: "en_US", importEnabled: true, recommendationEnabled: true,
+    matchingPolicy: "fantastic-tees-interest-apparel",
+  };
+  const programmer = advertiserProduct("126623", advertiser.displayName, {
+    title: "Funny Programmer Code Graphic T-Shirt",
+    price: 29.99,
+  });
+  const faith = advertiserProduct("126623", advertiser.displayName, {
+    externalProductId: "faith-shirt",
+    title: "Faith Over Fear Christian T-Shirt",
+    price: 29.99,
+  });
+
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Funny programmer t-shirt", price_max: 35 },
+    products: [programmer], advertiserRegistry: [advertiser],
+  })?.productId, programmer.externalProductId);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Generic birthday gift", price_max: 35 },
+    products: [programmer], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Funny programmer t-shirt", price_max: 35 },
+    products: [faith], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Christian faith t-shirt", price_max: 35 },
+    products: [faith], advertiserRegistry: [advertiser],
+  })?.productId, faith.externalProductId);
+});
+
+test("TideWe separates generic outdoor, fishing, hunting, and restricted product intent", () => {
+  const advertiser: AwinAdvertiserConfig = {
+    key: "tidewe-test", advertiserId: "78182", displayName: "TideWe",
+    locale: "en_US", importEnabled: true, recommendationEnabled: true,
+    matchingPolicy: "tidewe-outdoors",
+  };
+  const waders = advertiserProduct("78182", "TideWe", {
+    title: "Waterproof Fishing Waders with Boots", price: 89.99,
+  });
+  const huntingJacket = advertiserProduct("78182", "TideWe", {
+    externalProductId: "hunting-jacket", title: "Waterproof Hunting Jacket", price: 79.99,
+  });
+  const weapon = advertiserProduct("78182", "TideWe", {
+    externalProductId: "weapon", title: "Hunting Crossbow Weapon", price: 99,
+  });
+
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Fishing waders", price_max: 100 },
+    products: [waders], advertiserRegistry: [advertiser],
+  })?.productId, waders.externalProductId);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Outdoor enthusiast jacket", price_max: 100 },
+    products: [huntingJacket], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Hunting jacket", price_max: 100 },
+    products: [weapon], advertiserRegistry: [advertiser],
+  }), null);
+});
+
+test("GRABO recommends complete tools broadly but requires explicit accessory and specialized intent", () => {
+  const advertiser: AwinAdvertiserConfig = {
+    key: "grabo-test", advertiserId: "129497", displayName: "GRABO",
+    locale: "en_US", importEnabled: true, recommendationEnabled: true,
+    matchingPolicy: "grabo-tools",
+  };
+  const lifter = advertiserProduct("129497", "GRABO", {
+    title: "GRABO Cordless Vacuum Lifter Power Tool",
+    description: "Complete tool supplied with a battery and charger.",
+    price: 99,
+  });
+  const battery = advertiserProduct("129497", "GRABO", {
+    externalProductId: "118332:battery", title: "Replacement Battery for GRABO Pro", price: 49,
+  });
+  const underwater = advertiserProduct("129497", "Nemo Power Tools", {
+    externalProductId: "118395:drill", title: "Nemo Underwater Power Drill", price: 199,
+  });
+
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "DIY power tool", price_max: 100 },
+    products: [lifter], advertiserRegistry: [advertiser],
+  })?.productId, lifter.externalProductId);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Gift for a homeowner", price_max: 100 },
+    products: [lifter], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "DIY power tool", price_max: 100 },
+    products: [battery], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Replacement battery for GRABO power tool", price_max: 100 },
+    products: [battery], advertiserRegistry: [advertiser],
+  })?.productId, battery.externalProductId);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Woodworking power drill", price_max: 200 },
+    products: [underwater], advertiserRegistry: [advertiser],
+  }), null);
+  assert.equal(findBestAwinProductMatch({
+    suggestion: { title: "Underwater professional power drill", price_max: 200 },
+    products: [underwater], advertiserRegistry: [advertiser],
+  })?.productId, underwater.externalProductId);
+});
+
+test("new apparel variants collapse without collapsing different designs", () => {
+  const advertiser: AwinAdvertiserConfig = {
+    key: "fantastic-tees-test", advertiserId: "126623", displayName: "Fantastic Tees (US)",
+    locale: "en_US", importEnabled: true, recommendationEnabled: true,
+    matchingPolicy: "fantastic-tees-interest-apparel",
+  };
+  const red = advertiserProduct("126623", advertiser.displayName, {
+    externalProductId: "red", title: "Funny Programmer T-Shirt - Red / XL",
+  });
+  const blue = { ...red, externalProductId: "blue", title: "Funny Programmer T-Shirt - Blue / M" };
+  const different = { ...red, externalProductId: "different", title: "Funny Teacher T-Shirt - Red / XL" };
+
+  assert.equal(getAwinProductDiversityKey(red, advertiser), getAwinProductDiversityKey(blue, advertiser));
+  assert.notEqual(getAwinProductDiversityKey(red, advertiser), getAwinProductDiversityKey(different, advertiser));
+});

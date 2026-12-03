@@ -22,7 +22,7 @@ import {
 } from "./feed";
 import {
   getConfiguredLegacyAwinCurrency,
-  getConfiguredLegacyAwinFeedId,
+  getConfiguredLegacyAwinFeedIds,
   getConfiguredLegacyAwinImagePreference,
 } from "./advertisers";
 import {
@@ -56,6 +56,7 @@ export type AwinSnapshotMetadata = {
   contentType: string | null;
   snapshotFile: string;
   legacyFeedId?: string;
+  legacyFeedIds?: string[];
   inspection: FeedInspection;
 };
 
@@ -65,7 +66,7 @@ function snapshotFormat(metadata: AwinSnapshotMetadata): AwinSnapshotFormat {
 
 function normalizerForSnapshotFormat(
   format: AwinSnapshotFormat,
-  legacyFeedId?: string,
+  legacyFeedIds: readonly string[] = [],
   imagePreference?: "aw-first" | "merchant-first",
   expectedCurrency?: string,
 ): AwinProductNormalizer | undefined {
@@ -73,7 +74,8 @@ function normalizerForSnapshotFormat(
   return (record, options) =>
     normalizeAwinLegacyProduct(record, {
       ...options,
-      expectedLegacyFeedId: legacyFeedId,
+      expectedLegacyFeedIds: legacyFeedIds,
+      namespaceLegacyFeedId: legacyFeedIds.length > 1,
       imagePreference,
       expectedCurrency,
     });
@@ -84,7 +86,7 @@ export function getAwinSnapshotNormalizer(
 ): AwinProductNormalizer | undefined {
   return normalizerForSnapshotFormat(
     snapshotFormat(metadata),
-    metadata.legacyFeedId,
+    metadata.legacyFeedIds ?? (metadata.legacyFeedId ? [metadata.legacyFeedId] : []),
     getConfiguredLegacyAwinImagePreference({
       advertiserId: metadata.advertiserId,
       locale: metadata.locale,
@@ -99,21 +101,34 @@ export function getAwinSnapshotNormalizer(
 function parseSnapshotRecords(
   stream: ReadableStream<Uint8Array>,
   format: AwinSnapshotFormat,
-  legacyFeedId?: string,
+  legacyFeedIds: readonly string[] = [],
 ): AsyncGenerator<unknown> {
   return format === "legacy-csv-gzip"
-    ? parseAwinLegacyCsvGzipStream(stream, { expectedFeedId: legacyFeedId })
+    ? parseAwinLegacyCsvGzipStream(stream, { expectedFeedIds: legacyFeedIds })
     : parseAwinJsonlStream(stream);
 }
 
-function requiredLegacyFeedId(context: Pick<AwinImportContext, "advertiserId" | "locale">): string {
-  const feedId = getConfiguredLegacyAwinFeedId(context);
-  if (!feedId) {
+async function* parseLegacySourceRecords(
+  sourcePaths: readonly string[],
+  feedIds: readonly string[],
+): AsyncGenerator<unknown> {
+  for (let index = 0; index < sourcePaths.length; index += 1) {
+    yield* parseAwinLegacyCsvGzipStream(fileWebStream(sourcePaths[index]), {
+      expectedFeedId: feedIds[index],
+    });
+  }
+}
+
+function requiredLegacyFeedIds(
+  context: Pick<AwinImportContext, "advertiserId" | "locale">,
+): string[] {
+  const feedIds = getConfiguredLegacyAwinFeedIds(context);
+  if (feedIds.length === 0) {
     throw new Error(
       `No configured Legacy Awin feed ID exists for advertiser ${context.advertiserId}.`,
     );
   }
-  return feedId;
+  return feedIds;
 }
 
 export function snapshotMetadataPath(snapshotPath: string): string {
@@ -151,6 +166,35 @@ async function writeStreamWithChecksum(
     return { sha256: hash.digest("hex"), byteLength };
   } finally {
     reader.releaseLock();
+    await handle.close();
+  }
+}
+
+async function writeStreamsWithChecksum(
+  streams: readonly ReadableStream<Uint8Array>[],
+  outputPath: string,
+): Promise<{ sha256: string; byteLength: number }> {
+  const handle = await open(outputPath, "wx", 0o600);
+  const hash = createHash("sha256");
+  let byteLength = 0;
+  try {
+    for (const stream of streams) {
+      const reader = stream.getReader();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          hash.update(value);
+          byteLength += value.byteLength;
+          await handle.write(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    await handle.sync();
+    return { sha256: hash.digest("hex"), byteLength };
+  } finally {
     await handle.close();
   }
 }
@@ -269,31 +313,44 @@ export async function downloadAndValidateAwinSnapshot(options: {
 
 export async function createAndValidateAwinLegacySnapshot(options: {
   context: AwinImportContext;
-  sourcePath: string;
+  sourcePath?: string;
+  sourcePaths?: readonly string[];
   outputPath: string;
   workspace?: string;
   now?: Date;
 }): Promise<AwinSnapshotMetadata> {
-  const legacyFeedId = requiredLegacyFeedId(options.context);
+  const legacyFeedIds = requiredLegacyFeedIds(options.context);
   const imagePreference = getConfiguredLegacyAwinImagePreference(options.context);
-  const sourcePath = assertSnapshotOutsideWorkspace(
-    options.sourcePath,
-    options.workspace,
+  if (options.sourcePath && options.sourcePaths) {
+    throw new Error("Awin Legacy snapshot source configuration is ambiguous.");
+  }
+  const requestedSourcePaths = options.sourcePaths ??
+    (options.sourcePath ? [options.sourcePath] : []);
+  if (requestedSourcePaths.length !== legacyFeedIds.length) {
+    throw new Error("Awin Legacy snapshot source count does not match configured feeds.");
+  }
+  const sourcePaths = requestedSourcePaths.map((sourcePath) =>
+    assertSnapshotOutsideWorkspace(sourcePath, options.workspace),
   );
   const outputPath = assertSnapshotOutsideWorkspace(
     options.outputPath,
     options.workspace,
   );
-  if (!sourcePath.endsWith(".csv.gz") || !outputPath.endsWith(".csv.gz")) {
+  if (
+    sourcePaths.some((sourcePath) => !sourcePath.endsWith(".csv.gz")) ||
+    !outputPath.endsWith(".csv.gz")
+  ) {
     throw new Error("Awin Legacy snapshots must use a .csv.gz extension.");
   }
-  if (sourcePath === outputPath) {
+  if (sourcePaths.includes(outputPath)) {
     throw new Error("Awin Legacy snapshot output must differ from its source file.");
   }
 
-  const sourceInfo = await lstat(sourcePath);
-  if (!sourceInfo.isFile() || sourceInfo.isSymbolicLink()) {
-    throw new Error(`Awin Legacy feed source must be a regular file: ${sourcePath}`);
+  for (const sourcePath of sourcePaths) {
+    const sourceInfo = await lstat(sourcePath);
+    if (!sourceInfo.isFile() || sourceInfo.isSymbolicLink()) {
+      throw new Error(`Awin Legacy feed source must be a regular file: ${sourcePath}`);
+    }
   }
 
   const metadataPath = snapshotMetadataPath(outputPath);
@@ -321,23 +378,25 @@ export async function createAndValidateAwinLegacySnapshot(options: {
   let metadataPublished = false;
   try {
     const [fileResult, inspectionResult] = await Promise.allSettled([
-      writeStreamWithChecksum(fileWebStream(sourcePath), partialSnapshot),
+      writeStreamsWithChecksum(
+        sourcePaths.map((sourcePath) => fileWebStream(sourcePath)),
+        partialSnapshot,
+      ),
       inspectAwinProductFeed({
         advertiserId: options.context.advertiserId,
         locale: options.context.locale,
-        records: parseAwinLegacyCsvGzipStream(fileWebStream(sourcePath), {
-          expectedFeedId: legacyFeedId,
-        }),
+        records: parseLegacySourceRecords(sourcePaths, legacyFeedIds),
         normalizeProduct: (record, context) =>
           normalizeAwinLegacyProduct(record, {
             ...context,
             imagePreference,
+            expectedLegacyFeedIds: legacyFeedIds,
+            namespaceLegacyFeedId: legacyFeedIds.length > 1,
             expectedCurrency: getConfiguredLegacyAwinCurrency({
               advertiserId: options.context.advertiserId,
               locale: options.context.locale,
             }) ?? undefined,
           }),
-        expectedLegacyFeedId: legacyFeedId,
       }),
     ]);
     if (fileResult.status === "rejected") throw fileResult.reason;
@@ -361,7 +420,8 @@ export async function createAndValidateAwinLegacySnapshot(options: {
       httpStatus: 200,
       contentType: "application/gzip",
       snapshotFile: path.basename(outputPath),
-      legacyFeedId,
+      ...(legacyFeedIds.length === 1 ? { legacyFeedId: legacyFeedIds[0] } : {}),
+      legacyFeedIds,
       inspection: inspectionResult.value,
     };
 
@@ -436,6 +496,10 @@ function parseMetadata(value: string): AwinSnapshotMetadata {
     (metadata.byteLength ?? 0) < 1 ||
     metadata.httpStatus !== 200 ||
     typeof metadata.snapshotFile !== "string" ||
+    (metadata.legacyFeedIds !== undefined &&
+      (!Array.isArray(metadata.legacyFeedIds) ||
+        metadata.legacyFeedIds.length === 0 ||
+        metadata.legacyFeedIds.some((feedId) => !/^\d+$/.test(feedId)))) ||
     !isFeedInspection(metadata.inspection)
   ) {
     throw new Error("Awin snapshot metadata is incomplete or unsupported.");
@@ -514,17 +578,20 @@ export async function validateAwinSnapshot(options: {
   }
 
   const format = snapshotFormat(metadata as AwinSnapshotMetadata);
-  const expectedLegacyFeedId =
+  const expectedLegacyFeedIds =
     format === "legacy-csv-gzip"
-      ? requiredLegacyFeedId(options.expectedContext)
-      : undefined;
+      ? requiredLegacyFeedIds(options.expectedContext)
+      : [];
   const imagePreference =
     format === "legacy-csv-gzip"
       ? getConfiguredLegacyAwinImagePreference(options.expectedContext)
       : undefined;
   if (
-    expectedLegacyFeedId &&
-    metadata.legacyFeedId !== expectedLegacyFeedId
+    format === "legacy-csv-gzip" &&
+    !isDeepStrictEqual(
+      metadata.legacyFeedIds ?? (metadata.legacyFeedId ? [metadata.legacyFeedId] : []),
+      expectedLegacyFeedIds,
+    )
   ) {
     throw new Error("Awin Legacy snapshot feed identity does not match configuration.");
   }
@@ -534,14 +601,16 @@ export async function validateAwinSnapshot(options: {
     records: parseSnapshotRecords(
       fileWebStream(snapshotPath),
       format,
-      expectedLegacyFeedId,
+      expectedLegacyFeedIds,
     ),
     normalizeProduct: normalizerForSnapshotFormat(
       format,
-      expectedLegacyFeedId,
+      expectedLegacyFeedIds,
       imagePreference,
+      format === "legacy-csv-gzip"
+        ? getConfiguredLegacyAwinCurrency(options.expectedContext) ?? undefined
+        : undefined,
     ),
-    expectedLegacyFeedId,
   });
   if (!isDeepStrictEqual(inspection, metadata.inspection)) {
     throw new Error("Awin snapshot validation results do not match metadata.");
@@ -576,8 +645,8 @@ export async function* readValidatedSnapshotRecords(
     checkedStream,
     snapshotFormat(metadata),
     snapshotFormat(metadata) === "legacy-csv-gzip"
-      ? requiredLegacyFeedId(metadata)
-      : undefined,
+      ? requiredLegacyFeedIds(metadata)
+      : [],
   )) {
     yield record;
   }

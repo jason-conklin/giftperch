@@ -1,6 +1,6 @@
 export type AwinRefreshResult = {
   advertiser: string;
-  status: "succeeded" | "failed";
+  status: "succeeded" | "succeeded_with_warnings" | "failed";
   diagnostic?: string;
 };
 

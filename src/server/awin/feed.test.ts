@@ -162,7 +162,7 @@ test("failed streams never finalize staged products", async () => {
     },
     async finalizeImport() {
       calls.finalized += 1;
-      return 0;
+      return { activatedProducts: 0, cleanupWarnings: [] };
     },
     async failImport() {
       calls.failed += 1;
@@ -203,7 +203,7 @@ test("a valid but unexpectedly small import is not finalized", async () => {
     async stageProducts() {},
     async finalizeImport() {
       calls.finalized += 1;
-      return 0;
+      return { activatedProducts: 0, cleanupWarnings: [] };
     },
     async failImport() {
       calls.failed += 1;
@@ -241,7 +241,7 @@ test("an invalid safety threshold is rejected before an import begins", async ()
     },
     async stageProducts() {},
     async finalizeImport() {
-      return 0;
+      return { activatedProducts: 0, cleanupWarnings: [] };
     },
     async failImport() {},
   };
@@ -273,7 +273,9 @@ test("an advertiser-specific retention ratio is recorded with the import", async
       return "scoped-retention-import";
     },
     async stageProducts() {},
-    async finalizeImport() { return 1; },
+    async finalizeImport() {
+      return { activatedProducts: 1, cleanupWarnings: [] };
+    },
     async failImport() {},
   };
   const advertiser = {
@@ -314,7 +316,7 @@ test("an import fails closed when a custom normalizer omits classification metad
     async stageProducts() {},
     async finalizeImport() {
       finalized = true;
-      return 0;
+      return { activatedProducts: 0, cleanupWarnings: [] };
     },
     async failImport() {},
   };

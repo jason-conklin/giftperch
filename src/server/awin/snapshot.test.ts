@@ -96,7 +96,7 @@ test("validated snapshots import through the existing staged importer", async ()
       },
       async finalizeImport() {
         finalized = true;
-        return staged.length;
+        return { activatedProducts: staged.length, cleanupWarnings: [] };
       },
       async failImport() {
         assert.fail("successful snapshot import must not fail");
@@ -154,7 +154,9 @@ test("Legacy gzip snapshots validate and import through the existing staged impo
     const repository: AffiliateProductImportRepository = {
       async beginImport() { return "legacy-import"; },
       async stageProducts(_importId, products) { staged.push(...products); },
-      async finalizeImport() { return staged.length; },
+      async finalizeImport() {
+        return { activatedProducts: staged.length, cleanupWarnings: [] };
+      },
       async failImport() { assert.fail("valid Legacy snapshot should not fail"); },
     };
     const result = await runAwinProductImport({
@@ -209,6 +211,7 @@ test("Legacy snapshot validation rejects missing or mismatched feed identity met
     const metadata = JSON.parse(await readFile(metadataPath, "utf8")) as Record<string, unknown>;
 
     delete metadata.legacyFeedId;
+    delete metadata.legacyFeedIds;
     await writeFile(metadataPath, `${JSON.stringify(metadata)}\n`);
     await assert.rejects(
       validateAwinSnapshot({
@@ -230,6 +233,88 @@ test("Legacy snapshot validation rejects missing or mismatched feed identity met
         now: new Date("2026-10-24T13:00:00.000Z"),
       }),
       /feed identity does not match configuration/,
+    );
+  });
+});
+
+test("multi-feed Legacy snapshots namespace colliding product IDs and activate atomically", async () => {
+  await withTempDirectory(async (directory) => {
+    const headers = [
+      "aw_deep_link", "product_name", "aw_product_id", "merchant_image_url",
+      "description", "merchant_category", "search_price", "merchant_name",
+      "merchant_id", "aw_image_url", "currency", "merchant_deep_link",
+      "in_stock", "is_for_sale", "stock_status", "data_feed_id",
+    ];
+    const sourcePaths = ["118332", "118395"].map((feedId, index) => {
+      const sourcePath = path.join(directory, `grabo-${feedId}.csv.gz`);
+      const values = [
+        `https://www.awin1.com/cread.php?awinmid=129497&feed=${feedId}`,
+        index === 0 ? "GRABO Vacuum Lifter" : "Nemo Underwater Drill",
+        "shared-1",
+        `https://images.example.test/${feedId}.jpg`,
+        "A complete power tool",
+        "Power Tools",
+        index === 0 ? "199.00" : "399.00",
+        index === 0 ? "GRABO" : "Nemo Power Tools",
+        "129497",
+        `https://images.example.test/${feedId}.jpg`,
+        "USD",
+        `https://grabo.example.test/${feedId}`,
+        "1", "1", "instock", feedId,
+      ];
+      return { sourcePath, text: `${headers.join(",")}\n${values.map((value) => `"${value}"`).join(",")}\n` };
+    });
+    for (const source of sourcePaths) {
+      await writeFile(source.sourcePath, gzipSync(source.text));
+    }
+
+    const snapshotPath = path.join(directory, "grabo.csv.gz");
+    const graboContext = { ...context, advertiserId: "129497" };
+    const metadata = await createAndValidateAwinLegacySnapshot({
+      context: graboContext,
+      sourcePaths: sourcePaths.map((source) => source.sourcePath),
+      outputPath: snapshotPath,
+      workspace: path.join(directory, "workspace"),
+      now: new Date("2026-12-02T12:00:00.000Z"),
+    });
+    assert.deepEqual(metadata.legacyFeedIds, ["118332", "118395"]);
+    assert.equal(metadata.inspection.validProducts, 2);
+    assert.equal(metadata.inspection.duplicateProductIds, 0);
+
+    const validated = await validateAwinSnapshot({
+      snapshotPath,
+      expectedContext: graboContext,
+      workspace: path.join(directory, "workspace"),
+      now: new Date("2026-12-02T13:00:00.000Z"),
+    });
+    const staged: AffiliateProduct[] = [];
+    const repository: AffiliateProductImportRepository = {
+      async beginImport() { return "grabo-multi-feed"; },
+      async stageProducts(_importId, products) { staged.push(...products); },
+      async finalizeImport() {
+        return { activatedProducts: staged.length, cleanupWarnings: [] };
+      },
+      async failImport() { assert.fail("valid multi-feed snapshot should not fail"); },
+    };
+    await runAwinProductImport({
+      context: graboContext,
+      records: readValidatedSnapshotRecords(snapshotPath, validated),
+      repository,
+      normalizeProduct: getAwinSnapshotNormalizer(validated),
+      advertiserRegistry: [{
+        key: "grabo-test",
+        advertiserId: "129497",
+        displayName: "GRABO",
+        locale: "en_US",
+        importEnabled: true,
+        recommendationEnabled: true,
+        matchingPolicy: "grabo-tools",
+        importSafeguards: { minimumValidProducts: 1 },
+      } satisfies AwinAdvertiserConfig],
+    });
+    assert.deepEqual(
+      staged.map((product) => product.externalProductId).sort(),
+      ["118332:shared-1", "118395:shared-1"],
     );
   });
 });
@@ -329,7 +414,7 @@ test("snapshot imports fail safely when staging fails", async () => {
       },
       async finalizeImport() {
         finalized = true;
-        return 0;
+        return { activatedProducts: 0, cleanupWarnings: [] };
       },
       async failImport() {
         failed = true;

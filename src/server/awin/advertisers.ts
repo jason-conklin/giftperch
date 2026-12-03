@@ -25,7 +25,18 @@ export type AwinMatchingPolicy =
   | "billion-dollar-beauty"
   | "outin-coffee"
   | "select-brands-kitchen"
+  | "fantastic-tees-interest-apparel"
+  | "tidewe-outdoors"
+  | "grabo-tools"
   | "standard";
+
+export type AwinFeedConfig = {
+  format: "enhanced-jsonl" | "legacy-csv-gzip";
+  feedId?: string;
+  language?: string;
+  currency?: string;
+  imagePreference?: "aw-first" | "merchant-first";
+};
 
 export type AwinAdvertiserConfig = {
   key: string;
@@ -42,13 +53,8 @@ export type AwinAdvertiserConfig = {
     minimumValidProducts?: number;
     minimumRetentionRatio?: number;
   };
-  feed?: {
-    format: "enhanced-jsonl" | "legacy-csv-gzip";
-    feedId?: string;
-    language?: string;
-    currency?: string;
-    imagePreference?: "aw-first" | "merchant-first";
-  };
+  feed?: AwinFeedConfig;
+  feeds?: readonly AwinFeedConfig[];
 };
 
 export const DEFAULT_AWIN_ADVERTISER_KEY = "piscifun";
@@ -143,15 +149,61 @@ export function getConfiguredLegacyAwinFeedId(options: {
       candidate.advertiserId === options.advertiserId &&
       candidate.locale === options.locale,
   );
-  if (advertiser?.feed?.format !== "legacy-csv-gzip") return null;
+  const feeds = getConfiguredAwinFeeds(advertiser).filter(
+    (feed) => feed.format === "legacy-csv-gzip",
+  );
+  if (feeds.length === 0) return null;
+  if (feeds.length !== 1) {
+    throw new Error(
+      `Multiple Legacy Awin feed IDs are configured for ${advertiser?.displayName}.`,
+    );
+  }
 
-  const feedId = advertiser.feed.feedId?.trim();
+  const feedId = feeds[0].feedId?.trim();
   if (!feedId || !/^\d+$/.test(feedId)) {
     throw new Error(
-      `Legacy Awin feed ID is invalid for ${advertiser.displayName}.`,
+      `Legacy Awin feed ID is invalid for ${advertiser?.displayName}.`,
     );
   }
   return feedId;
+}
+
+export function getConfiguredAwinFeeds(
+  advertiser: AwinAdvertiserConfig | undefined,
+): readonly AwinFeedConfig[] {
+  if (!advertiser) return [];
+  if (advertiser.feed && advertiser.feeds) {
+    throw new Error(`Awin feed configuration is ambiguous for ${advertiser.displayName}.`);
+  }
+  const feeds = advertiser.feeds ?? (advertiser.feed ? [advertiser.feed] : []);
+  if (feeds.length === 0) return [];
+  const identities = new Set<string>();
+  for (const feed of feeds) {
+    const identity = `${feed.format}:${feed.feedId?.trim() ?? ""}`;
+    if (identities.has(identity)) {
+      throw new Error(`Awin feed configuration is duplicated for ${advertiser.displayName}.`);
+    }
+    identities.add(identity);
+  }
+  return feeds;
+}
+
+export function getConfiguredLegacyAwinFeedIds(options: {
+  advertiserId: string;
+  locale: string;
+}): string[] {
+  const advertiser = AWIN_ADVERTISERS.find(
+    (candidate) =>
+      candidate.advertiserId === options.advertiserId &&
+      candidate.locale === options.locale,
+  );
+  const ids = getConfiguredAwinFeeds(advertiser)
+    .filter((feed) => feed.format === "legacy-csv-gzip")
+    .map((feed) => feed.feedId?.trim() ?? "");
+  if (ids.some((feedId) => !/^\d+$/.test(feedId))) {
+    throw new Error(`Legacy Awin feed ID is invalid for ${advertiser?.displayName}.`);
+  }
+  return ids;
 }
 
 export function getConfiguredLegacyAwinImagePreference(options: {
@@ -163,8 +215,17 @@ export function getConfiguredLegacyAwinImagePreference(options: {
       candidate.advertiserId === options.advertiserId &&
       candidate.locale === options.locale,
   );
-  if (advertiser?.feed?.format !== "legacy-csv-gzip") return "aw-first";
-  return advertiser.feed.imagePreference ?? "aw-first";
+  const legacyFeeds = getConfiguredAwinFeeds(advertiser).filter(
+    (feed) => feed.format === "legacy-csv-gzip",
+  );
+  if (legacyFeeds.length === 0) return "aw-first";
+  const preferences = new Set(
+    legacyFeeds.map((feed) => feed.imagePreference ?? "aw-first"),
+  );
+  if (preferences.size !== 1) {
+    throw new Error(`Legacy Awin image preferences conflict for ${advertiser?.displayName}.`);
+  }
+  return [...preferences][0];
 }
 
 export function getConfiguredLegacyAwinCurrency(options: {
@@ -176,8 +237,17 @@ export function getConfiguredLegacyAwinCurrency(options: {
       candidate.advertiserId === options.advertiserId &&
       candidate.locale === options.locale,
   );
-  if (advertiser?.feed?.format !== "legacy-csv-gzip") return null;
-  const currency = advertiser.feed.currency?.trim().toUpperCase();
+  const legacyFeeds = getConfiguredAwinFeeds(advertiser).filter(
+    (feed) => feed.format === "legacy-csv-gzip",
+  );
+  if (legacyFeeds.length === 0) return null;
+  const currencies = new Set(
+    legacyFeeds.map((feed) => feed.currency?.trim().toUpperCase() ?? ""),
+  );
+  if (currencies.size !== 1) {
+    throw new Error(`Legacy Awin currencies conflict for ${advertiser?.displayName}.`);
+  }
+  const currency = [...currencies][0];
   return currency && /^[A-Z]{3}$/.test(currency) ? currency : null;
 }
 
@@ -314,6 +384,61 @@ export const AWIN_ADVERTISERS = [
       currency: "USD",
       imagePreference: "merchant-first",
     },
+  },
+  {
+    key: "fantastic-tees",
+    advertiserId: "126623",
+    displayName: "Fantastic Tees (US)",
+    locale: "en_US",
+    // Activation remains gated on a manual review of the programme terms in Awin.
+    importEnabled: false,
+    recommendationEnabled: false,
+    matchingPolicy: "fantastic-tees-interest-apparel",
+    importSafeguards: {
+      minimumValidProducts: 7_000,
+    },
+    feed: { format: "enhanced-jsonl" },
+  },
+  {
+    key: "tidewe",
+    advertiserId: "78182",
+    displayName: "TideWe",
+    locale: "en_US",
+    // Activation remains gated on a manual review of the programme terms in Awin.
+    importEnabled: false,
+    recommendationEnabled: false,
+    matchingPolicy: "tidewe-outdoors",
+    importSafeguards: {
+      minimumValidProducts: 4_000,
+    },
+    feed: { format: "enhanced-jsonl" },
+  },
+  {
+    key: "grabo",
+    advertiserId: "129497",
+    displayName: "GRABO",
+    locale: "en_US",
+    // Activation remains gated on a manual review of the programme terms in Awin.
+    importEnabled: false,
+    recommendationEnabled: false,
+    matchingPolicy: "grabo-tools",
+    importSafeguards: {
+      minimumValidProducts: 150,
+    },
+    feeds: [
+      {
+        format: "legacy-csv-gzip",
+        feedId: "118332",
+        language: "English",
+        currency: "USD",
+      },
+      {
+        format: "legacy-csv-gzip",
+        feedId: "118395",
+        language: "English",
+        currency: "USD",
+      },
+    ],
   },
   {
     key: "crown-and-paw",

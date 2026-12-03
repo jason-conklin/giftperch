@@ -286,6 +286,26 @@ test("unknown and disabled advertiser selections fail closed", () => {
   );
 });
 
+test("new expansion advertisers remain terms-gated with verified feed identities", () => {
+  const fantastic = findAwinAdvertiserById("126623");
+  const tidewe = findAwinAdvertiserById("78182");
+  const grabo = findAwinAdvertiserById("129497");
+
+  assert.equal(fantastic?.matchingPolicy, "fantastic-tees-interest-apparel");
+  assert.equal(fantastic?.importEnabled, false);
+  assert.deepEqual(fantastic?.feed, { format: "enhanced-jsonl" });
+  assert.equal(tidewe?.matchingPolicy, "tidewe-outdoors");
+  assert.equal(tidewe?.importEnabled, false);
+  assert.equal(grabo?.matchingPolicy, "grabo-tools");
+  assert.equal(grabo?.importEnabled, false);
+  assert.deepEqual(grabo?.feeds?.map((feed) => feed.feedId), ["118332", "118395"]);
+  assert.equal(
+    getImportEnabledAwinAdvertisers().some((advertiser) =>
+      ["126623", "78182", "129497"].includes(advertiser.advertiserId)),
+    false,
+  );
+});
+
 test("import contexts must match the selected advertiser and locale", () => {
   const advertiser = resolveAwinAdvertiser();
   const context = createAwinImportContext("publisher-1", advertiser);
