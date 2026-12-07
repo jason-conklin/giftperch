@@ -7,7 +7,7 @@ export default function ContactPage() {
         </p>
         <h1 className="text-3xl font-semibold text-gp-evergreen">Contact</h1>
         <p className="text-sm text-gp-evergreen/70">
-          Have a question about GiftPerch, feedback, or a bug to report? I&apos;d
+          Have a question about GiftPerch, feedback, or a bug to report? We&apos;d
           love to hear from you.
         </p>
       </section>
@@ -15,14 +15,14 @@ export default function ContactPage() {
       <section className="gp-card space-y-3">
         <h2 className="text-lg font-semibold text-gp-evergreen">Email</h2>
         <p className="text-sm text-gp-evergreen/80">
-          For questions, feedback, or partnership ideas, contact me at{" "}
+          For questions, feedback, or partnership ideas, email us at{" "}
           <a
             href="mailto:support@giftperch.com"
             className="font-semibold text-gp-evergreen underline-offset-4 hover:underline"
           >
             support@giftperch.com
           </a>
-          . I try to respond within a few days.
+          . We aim to respond within a few days.
         </p>
       </section>
     </div>

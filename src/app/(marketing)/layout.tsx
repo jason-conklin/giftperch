@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 const navItems = [
-  { label: "About", href: "/about" },
   { label: "Blog", href: "/blog" },
 ] as const;
 
@@ -29,6 +28,9 @@ export default function MarketingLayout({
   const year = new Date().getFullYear();
   const pathname = usePathname();
   const isLandingPage = pathname === "/";
+  // Journal pages render their own full-bleed sections and containers;
+  // other public pages keep the original centered column.
+  const isEditorialPage = pathname === "/blog" || pathname.startsWith("/blog/");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const renderNavLink = (
@@ -43,14 +45,14 @@ export default function MarketingLayout({
         ? "text-gp-evergreen font-semibold underline underline-offset-4"
         : "text-gp-evergreen/80 hover:text-gp-evergreen hover:underline underline-offset-4"
       : active
-      ? "text-gp-cream font-semibold underline underline-offset-4"
-      : "text-gp-cream/90 hover:text-gp-cream hover:underline underline-offset-4";
+      ? "gp-site-nav-link is-active"
+      : "gp-site-nav-link";
     const mobileClasses = isLandingPage
       ? active
         ? "text-gp-evergreen font-semibold"
         : "text-gp-evergreen/80"
       : active
-      ? "text-gp-cream font-semibold"
+      ? "bg-white/10 text-gp-cream font-semibold"
       : "text-gp-cream/80";
 
     return (
@@ -60,7 +62,7 @@ export default function MarketingLayout({
         aria-current={active ? "page" : undefined}
         className={`rounded-full px-3 py-1 text-base font-semibold transition ${
           variant === "desktop" ? desktopClasses : mobileClasses
-        }`}
+        } ${variant === "mobile" && !isLandingPage ? "py-2" : ""}`}
         onClick={() => setMobileNavOpen(false)}
       >
         {item.label}
@@ -78,10 +80,10 @@ export default function MarketingLayout({
         }`}
       >
         <div
-          className={`mx-auto flex max-w-5xl items-center justify-between ${
+          className={`mx-auto flex items-center justify-between ${
             isLandingPage
-              ? "rounded-[1.85rem] border border-gp-evergreen/15 bg-white/82 px-3 py-2 shadow-sm backdrop-blur-sm sm:px-5 lg:px-6"
-              : "px-3 pb-2 sm:px-6 lg:px-0 lg:pb-3"
+              ? "max-w-5xl rounded-[1.85rem] border border-gp-evergreen/15 bg-white/82 px-3 py-2 shadow-sm backdrop-blur-sm sm:px-5 lg:px-6"
+              : "gp-site-container pb-2 lg:pb-3"
           }`}
         >
           <Link
@@ -106,7 +108,10 @@ export default function MarketingLayout({
             </div>
           </Link>
           <div className="hidden items-center gap-2.5 sm:flex">
-            <nav className="flex items-center gap-4">
+            <nav
+              aria-label="Main"
+              className={`flex items-center ${isLandingPage ? "gap-4" : "mr-2 gap-1"}`}
+            >
               {navItems.map((item) => renderNavLink(item, "desktop"))}
             </nav>
             <Link
@@ -182,53 +187,81 @@ export default function MarketingLayout({
         <main
           id="gp-main-content"
           className={
-            isLandingPage
+            isLandingPage || isEditorialPage
               ? "w-full flex-1"
               : "mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6 lg:px-6"
           }
         >
           {children}
         </main>
-        <footer
-          className={
-            isLandingPage
-              ? "bg-[#fbf8ef] px-4 py-12 sm:px-6 lg:px-8"
-              : "bg-transparent px-4 pb-8 sm:px-6 lg:px-6"
-          }
-        >
-          <div
-            className={
-              isLandingPage
-                ? "mx-auto flex w-full max-w-6xl flex-col items-center gap-3 text-center text-sm text-gp-evergreen/70"
-                : "mx-auto w-full max-w-4xl space-y-2 rounded-3xl border border-gp-evergreen/12 bg-white/42 px-5 py-5 text-center text-sm text-gp-evergreen/70 backdrop-blur-sm"
-            }
-          >
-            <p>
-              © {year} GiftPerch. Built by{" "}
+        <footer className="gp-site-footer">
+          <div className="gp-site-container gp-site-footer-inner">
+            <div className="gp-site-footer-brand">
               <Link
-                href="https://jasonconklin.dev"
-                target="_blank"
-                rel="noreferrer"
-                className="font-semibold text-gp-evergreen underline-offset-4 hover:underline"
+                href="/"
+                className="inline-flex items-center gap-3 rounded-full text-gp-evergreen"
               >
-                Jason Conklin
+                <Image
+                  src="/giftperch_logo_background.png"
+                  alt=""
+                  width={68}
+                  height={68}
+                  className="h-11 w-11 rounded-full border border-gp-evergreen/10 object-cover"
+                />
+                <span className="font-[family-name:var(--font-display)] text-2xl font-semibold">
+                  GiftPerch
+                </span>
               </Link>
-              .
-            </p>
-            <div className="flex flex-wrap justify-center gap-4 text-xs uppercase tracking-wide">
-              <Link href="/privacy" className="hover:text-gp-evergreen">
-                Privacy
-              </Link>
-              <Link href="/terms" className="hover:text-gp-evergreen">
-                Terms
-              </Link>
-              <Link href="/contact" className="hover:text-gp-evergreen">
-                Contact
-              </Link>
+              <p className="mt-3 max-w-xs text-sm leading-relaxed text-gp-evergreen/70">
+                Thoughtful gifting, reimagined. Recipient profiles, occasions,
+                and PerchPal ideas in one calm place.
+              </p>
             </div>
-            <p className="text-xs text-gp-evergreen/70">
-              As an Amazon Associate, I earn from qualifying purchases.
-            </p>
+            <nav aria-label="Footer" className="gp-site-footer-links">
+              <div>
+                <p className="gp-site-footer-heading">Explore</p>
+                <ul>
+                  <li>
+                    <Link href="/">Home</Link>
+                  </li>
+                  <li>
+                    <Link href="/blog">Journal</Link>
+                  </li>
+                  <li>
+                    <Link href="/auth/signup">Create an account</Link>
+                  </li>
+                  <li>
+                    <Link href="/auth/login">Log in</Link>
+                  </li>
+                </ul>
+              </div>
+              <div>
+                <p className="gp-site-footer-heading">Support &amp; legal</p>
+                <ul>
+                  <li>
+                    <Link href="/contact">Contact</Link>
+                  </li>
+                  <li>
+                    <Link href="/privacy">Privacy Policy</Link>
+                  </li>
+                  <li>
+                    <Link href="/terms">Terms of Service</Link>
+                  </li>
+                </ul>
+              </div>
+            </nav>
+          </div>
+          <div className="gp-site-container">
+            <div className="gp-site-footer-legal">
+              <p>© {year} GiftPerch. All rights reserved.</p>
+              <div className="gp-site-footer-disclosures">
+                <p>
+                  Some links on GiftPerch are affiliate links, and GiftPerch may
+                  earn a commission on qualifying purchases.
+                </p>
+                <p>As an Amazon Associate, I earn from qualifying purchases.</p>
+              </div>
+            </div>
           </div>
         </footer>
       </div>

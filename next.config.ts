@@ -37,6 +37,12 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns,
   },
+  async redirects() {
+    return [
+      // The standalone About page was retired; the landing page covers it.
+      { source: "/about", destination: "/", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

@@ -4,7 +4,7 @@ import { getSiteUrl } from "@/lib/env";
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = getSiteUrl();
   const lastModified = new Date();
-  const routes = ["/", "/about", "/blog"];
+  const routes = ["/", "/blog"];
 
   return routes.map((route) => ({
     url: `${baseUrl}${route}`,

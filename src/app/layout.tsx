@@ -54,18 +54,7 @@ export default function RootLayout({
           {children}
           <footer className="gp-global-footer border-t border-gp-cream/40 bg-gp-cream pt-16 pb-8">
             <div className="mx-auto max-w-4xl space-y-2 text-center text-sm text-gp-evergreen/70">
-              <p>
-                © {year} GiftPerch. Built by{" "}
-                <Link
-                  href="https://jasonconklin.dev"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-gp-evergreen underline-offset-4 hover:underline"
-                >
-                  Jason Conklin
-                </Link>
-                .
-              </p>
+              <p>© {year} GiftPerch. All rights reserved.</p>
               <div className="flex flex-wrap justify-center gap-4 text-xs uppercase tracking-wide">
                 <Link href="/privacy" className="hover:text-gp-evergreen">
                   Privacy
@@ -77,6 +66,10 @@ export default function RootLayout({
                   Contact
                 </Link>
               </div>
+              <p className="text-xs text-gp-evergreen/70">
+                Some links on GiftPerch are affiliate links, and GiftPerch may earn a
+                commission on qualifying purchases.
+              </p>
               <p className="text-xs text-gp-evergreen/70">
                 As an Amazon Associate, I earn from qualifying purchases.
               </p>

@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 
 const navItems = [
-  { label: "About", href: "/about" },
   { label: "Blog", href: "/blog" },
 ] as const;
 

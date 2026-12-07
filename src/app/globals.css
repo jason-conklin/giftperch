@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./marketing-editorial.css";
 
 :root {
   --background: #f8f5e0; /* gp-cream */

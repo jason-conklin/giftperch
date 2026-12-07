@@ -745,7 +745,7 @@ export default function MarketingHome() {
             <p className="gp-tour-heading-eyebrow">Product tour</p>
             <h2 id="product-tour-title">How GiftPerch works</h2>
             <p className="gp-tour-heading-subtitle">
-              From people you care about to thoughtful gift ideas — in just a few clicks.
+              From people you care about to thoughtful gift ideas, in just a few clicks.
             </p>
           </header>
           <LandingSampleProfiles steps={workflowSteps} />
