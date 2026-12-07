@@ -4,9 +4,16 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
+import { useAvatarCleanup } from "@/lib/hooks/useAvatarCleanup";
+import {
+  avatarExtension,
+  avatarFileError,
+  releaseAvatarObject,
+} from "@/lib/avatarStorage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Ban, Camera, Check, Heart, Plus, Tag, UserRound } from "lucide-react";
 import { APP_GOLD_ACTION } from "@/components/ui/appActionStyles";
+import { GiftProfileSharingCard } from "@/components/settings/GiftProfileSharingCard";
 import {
   RECIPIENT_AVATARS,
   SUGGESTED_RECIPIENT_INTERESTS,
@@ -42,6 +49,7 @@ type SelfProfileRow = {
   avatar_url: string | null;
   avatar_icon: string | null;
   self_slug: string | null;
+  self_share_enabled: boolean | null;
 };
 
 type SelfProfile = {
@@ -52,6 +60,7 @@ type SelfProfile = {
   avatar_url: string | null;
   avatar_icon: string | null;
   self_slug: string | null;
+  self_share_enabled: boolean;
 };
 
 type SelfProfileFormState = {
@@ -87,15 +96,8 @@ const emptySelfProfileForm: SelfProfileFormState = {
   avoidances: "",
 };
 
-const generateShareSlug = () => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID().replace(/-/g, "").slice(0, 10);
-  }
-  return Math.random().toString(36).slice(2, 12);
-};
-
 const SELF_PROFILE_COLUMNS =
-  "id, name, notes, birthday, avatar_url, avatar_icon, self_slug";
+  "id, name, notes, birthday, avatar_url, avatar_icon, self_slug, self_share_enabled";
 
 const USER_AVATAR_BUCKET = "avatars";
 const RECIPIENT_AVATAR_BUCKET = "recipient-avatars";
@@ -103,6 +105,7 @@ const RECIPIENT_AVATAR_BUCKET = "recipient-avatars";
 export function SettingsPanel() {
   const { status, user } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const selfAvatarCleanup = useAvatarCleanup(supabase, user?.id);
   const router = useRouter();
   const isAffiliateAllowed = useMemo(() => {
     const allowedEmails = ["giftperch@gmail.com", "jasonconklin64@gmail.com"];
@@ -135,8 +138,7 @@ export function SettingsPanel() {
   const [selfAvatarUploading, setSelfAvatarUploading] = useState(false);
   const [selfFeedback, setSelfFeedback] = useState("");
   const [shareOrigin, setShareOrigin] = useState("");
-  const [regeneratingSlug, setRegeneratingSlug] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
@@ -216,6 +218,7 @@ export function SettingsPanel() {
           avatar_url: selfData.avatar_url,
           avatar_icon: selfData.avatar_icon,
           self_slug: selfData.self_slug,
+          self_share_enabled: selfData.self_share_enabled === true,
         };
         const preferenceRows = (selfInterestRows.data ?? []) as SelfInterestRow[];
         const preferences = splitRecipientRecommendationPreferences(preferenceRows);
@@ -255,12 +258,18 @@ export function SettingsPanel() {
   ) => {
     const file = event.target.files?.[0];
     if (!file || !user?.id) return;
+    const fileError = avatarFileError(file);
+    if (fileError) {
+      setFeedback(fileError);
+      if (event.target) event.target.value = "";
+      return;
+    }
     setAvatarUploading(true);
     setFeedback("");
+    const previousAvatarUrl = profile.avatar_url;
 
     try {
-      const fileExt = file.name.split(".").pop() ?? "png";
-      const path = `user-${user.id}-${Date.now()}.${fileExt}`;
+      const path = `user-${user.id}-${Date.now()}.${avatarExtension(file)}`;
       const { error } = await supabase.storage
         .from(USER_AVATAR_BUCKET)
         .upload(path, file, {
@@ -271,10 +280,15 @@ export function SettingsPanel() {
       const {
         data: { publicUrl },
       } = supabase.storage.from(USER_AVATAR_BUCKET).getPublicUrl(path);
-      await supabase
+      const { error: saveError } = await supabase
         .from("profiles")
         .upsert({ id: user.id, avatar_url: publicUrl }, { onConflict: "id" });
+      if (saveError) {
+        void supabase.storage.from(USER_AVATAR_BUCKET).remove([path]);
+        throw saveError;
+      }
       setProfile((prev) => ({ ...prev, avatar_url: publicUrl }));
+      void releaseAvatarObject(supabase, user.id, previousAvatarUrl);
       setFeedback("Avatar updated");
     } catch (err) {
       const message =
@@ -290,11 +304,14 @@ export function SettingsPanel() {
     if (!user?.id) return;
     setAvatarUploading(true);
     setFeedback("");
+    const previousAvatarUrl = profile.avatar_url;
     try {
-      await supabase
+      const { error: removeError } = await supabase
         .from("profiles")
         .upsert({ id: user.id, avatar_url: null }, { onConflict: "id" });
+      if (removeError) throw removeError;
       setProfile((prev) => ({ ...prev, avatar_url: "" }));
+      void releaseAvatarObject(supabase, user.id, previousAvatarUrl);
       setFeedback("Avatar removed");
     } catch (err) {
       const message =
@@ -365,6 +382,7 @@ export function SettingsPanel() {
     avatar_url: row.avatar_url,
     avatar_icon: row.avatar_icon,
     self_slug: row.self_slug,
+    self_share_enabled: row.self_share_enabled === true,
   });
 
   const selfInterestChoices = useMemo(() => {
@@ -406,15 +424,15 @@ export function SettingsPanel() {
 
   const handleSelfAvatarUpload = async (file: File | undefined) => {
     if (!file || !user?.id) return;
-    if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
-      setSelfFeedback("Choose an image smaller than 5 MB.");
+    const fileError = avatarFileError(file);
+    if (fileError) {
+      setSelfFeedback(fileError);
       return;
     }
     setSelfAvatarUploading(true);
     setSelfFeedback("");
     try {
-      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const fileName = `${user.id}/self-${Date.now()}.${extension}`;
+      const fileName = `${user.id}/self-${Date.now()}.${avatarExtension(file)}`;
       const { error } = await supabase.storage
         .from(RECIPIENT_AVATAR_BUCKET)
         .upload(fileName, file, { upsert: true, contentType: file.type });
@@ -422,6 +440,7 @@ export function SettingsPanel() {
       const { data } = supabase.storage
         .from(RECIPIENT_AVATAR_BUCKET)
         .getPublicUrl(fileName);
+      selfAvatarCleanup.track(data.publicUrl);
       setSelfProfileForm((current) => ({
         ...current,
         avatarUrl: data.publicUrl,
@@ -468,12 +487,14 @@ export function SettingsPanel() {
       birthday: selfProfileForm.birthday || null,
       avatar_url: selfProfileForm.avatarUrl || null,
       avatar_icon: selfProfileForm.avatarIcon || null,
+      // Saving never publishes: sharing is turned on only from the sharing
+      // controls, which issue a server-generated token.
       is_self: true,
-      self_slug: selfProfile?.self_slug ?? generateShareSlug(),
     };
 
     try {
       let next: SelfProfile;
+      selfAvatarCleanup.track(selfProfile?.avatar_url);
       if (selfProfile) {
         const { data, error } = await supabase
           .from("recipient_profiles")
@@ -499,6 +520,7 @@ export function SettingsPanel() {
 
       // Keep the new profile identity so a preference retry updates it instead of duplicating it.
       setSelfProfile(next);
+      selfAvatarCleanup.flush();
       const changes = buildRecipientPreferenceChanges(
         selfInterests,
         selfProfileForm.interests,
@@ -550,47 +572,8 @@ export function SettingsPanel() {
     }
   };
 
-  const handleRegenerateSlug = async () => {
-    if (!user?.id || !selfProfile?.id) return;
-    setRegeneratingSlug(true);
-    setSelfFeedback("");
-    const newSlug = generateShareSlug();
-    try {
-      const { data, error } = await supabase
-        .from("recipient_profiles")
-        .update({ self_slug: newSlug })
-        .eq("id", selfProfile.id)
-        .eq("user_id", user.id)
-        .select(SELF_PROFILE_COLUMNS)
-        .single();
-      if (error) throw error;
-      const next = mapSelfProfileRow(data);
-      setSelfProfile(next);
-      setSelfFeedback("Link refreshed.");
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Unable to refresh the link.";
-      setSelfFeedback(message);
-    } finally {
-      setRegeneratingSlug(false);
-    }
-  };
-
-  const handleCopyShareLink = async () => {
-    if (!selfProfile?.self_slug) return;
-    const base = shareOrigin || (typeof window !== "undefined" ? window.location.origin : "");
-    const shareUrl = `${base}/profile/${selfProfile.self_slug}`;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setSelfFeedback("Share link copied.");
-    } catch {
-      setSelfFeedback("Unable to copy link. Copy it manually.");
-    }
-  };
-
   const resolvedOrigin =
     shareOrigin || (typeof window !== "undefined" ? window.location.origin : "");
-  const shareUrl = selfProfile?.self_slug ? `${resolvedOrigin}/profile/${selfProfile.self_slug}` : "";
   const selectedSelfAvatar = RECIPIENT_AVATARS.find(
     (avatar) => avatar.key === selfProfileForm.avatarIcon,
   );
@@ -747,24 +730,24 @@ export function SettingsPanel() {
         </form>
       </section>
 
-      <section className="gp-card space-y-5">
+      <section id="gift-profile" className="gp-card scroll-mt-24 space-y-5">
         <header className="max-w-3xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gp-evergreen/60">Your recipient profile</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gp-evergreen/60">Your gift profile</p>
           <h2 className="mt-2 font-display text-2xl font-semibold text-gp-evergreen">Share the details that make gifts feel personal</h2>
-          <p className="mt-2 text-sm leading-6 text-gp-evergreen/70">Friends and family can import this profile into their own recipient list. They choose their relationship to you and their gift budget; you share only your preferences.</p>
+          <p className="mt-2 text-sm leading-6 text-gp-evergreen/70">When you turn on sharing, friends and family can view your gift profile and add you to their own recipients. They choose their relationship to you and their budget; you share only what you add here.</p>
         </header>
 
         {!selfFormOpen ? (
           <div className="rounded-xl border border-dashed border-gp-evergreen/30 bg-gp-cream/60 p-5 text-sm text-gp-evergreen/80">
             <p>Add the interests, helpful details, and things you would rather avoid so people can give with more confidence.</p>
-            <button type="button" className={`${APP_GOLD_ACTION} mt-4`} onClick={() => setSelfFormOpen(true)}>Set up my recipient profile</button>
+            <button type="button" className={`${APP_GOLD_ACTION} mt-4`} onClick={() => setSelfFormOpen(true)}>Set up my gift profile</button>
           </div>
         ) : (
           <form className="space-y-4" onSubmit={handleSelfProfileSave}>
             <div className={styles.columns}>
               <div className={styles.column}>
                 <section className={styles.section}>
-                  <div className={styles.sectionTitle}><span><UserRound aria-hidden="true" /></span><div><h3>Basic information</h3><p>Only your name and optional birthday are shared.</p></div></div>
+                  <div className={styles.sectionTitle}><span><UserRound aria-hidden="true" /></span><div><h3>Basic information</h3><p>If you share your profile, your name and birthday (month and day only) are shown.</p></div></div>
                   <div className={styles.createAvatarRow}>
                     <span className={styles.createAvatar}>{selfProfileForm.avatarUrl ? <Image src={selfProfileForm.avatarUrl} alt={`${selfProfileForm.name || "Profile"} avatar`} width={72} height={72} unoptimized /> : selectedSelfAvatar ? <Image src={selectedSelfAvatar.src} alt={selectedSelfAvatar.label} width={58} height={58} unoptimized className={styles.preset} /> : getRecipientInitials(selfProfileForm.name)}</span>
                     <div className={styles.createAvatarActions}>
@@ -800,7 +783,18 @@ export function SettingsPanel() {
               <button type="submit" className={APP_GOLD_ACTION} disabled={selfSaving}>{selfSaving ? "Saving..." : selfProfile ? "Update profile" : "Create profile"}</button>
               <button type="button" className="gp-secondary-button cursor-pointer" onClick={() => setSelfFormOpen(false)}>{selfProfile ? "Hide form" : "Skip for now"}</button>
             </div>
-            {selfProfile ? <div className="space-y-2 rounded-xl border border-gp-evergreen/15 bg-white/90 p-4 text-sm text-gp-evergreen"><p className="text-xs font-semibold uppercase tracking-wide text-gp-evergreen/60">Share link</p>{shareUrl ? <><div className="flex flex-col gap-2 sm:flex-row"><input className="gp-input flex-1" readOnly value={shareUrl} /><button type="button" className="gp-secondary-button shrink-0" onClick={handleCopyShareLink}>Copy link</button></div><button type="button" className="text-xs font-semibold text-gp-evergreen underline-offset-4 hover:underline" onClick={handleRegenerateSlug} disabled={regeneratingSlug}>{regeneratingSlug ? "Refreshing..." : "Refresh link"}</button></> : <button type="button" className="gp-secondary-button" onClick={handleRegenerateSlug} disabled={regeneratingSlug}>{regeneratingSlug ? "Generating..." : "Generate link"}</button>}</div> : null}
+            {selfProfile ? (
+              <GiftProfileSharingCard
+                share={{
+                  self_slug: selfProfile.self_slug,
+                  self_share_enabled: selfProfile.self_share_enabled,
+                }}
+                shareOrigin={resolvedOrigin}
+                onShareChange={(next) =>
+                  setSelfProfile((current) => (current ? { ...current, ...next } : current))
+                }
+              />
+            ) : null}
           </form>
         )}
         {selfFeedback ? <p role="status" className="rounded-lg bg-gp-cream/80 px-4 py-2 text-sm text-gp-evergreen/80">{selfFeedback}</p> : null}

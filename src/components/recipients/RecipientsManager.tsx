@@ -1,8 +1,10 @@
 ﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
+import { releaseAvatarObject } from "@/lib/avatarStorage";
 import { AddRecipientModal } from "./AddRecipientModal";
 import { RecipientsOverview } from "./RecipientsOverview";
 import { RecipientProfileModal } from "./RecipientProfileModal";
@@ -89,6 +91,14 @@ export function RecipientsManager() {
   const [isDeletingRecipient, setIsDeletingRecipient] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [authToken, setAuthToken] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const deepLinkedRecipientId = searchParams?.get("recipient") ?? null;
+  const [deepLinkDismissed, setDeepLinkDismissed] = useState(false);
+  // Recipient ids whose interests have finished loading; the profile modal
+  // reads interests once on open, so a deep link waits for them.
+  const [interestsLoadedFor, setInterestsLoadedFor] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   useEffect(() => {
     if (!user?.id) {
@@ -142,6 +152,7 @@ export function RecipientsManager() {
         setError(error.message);
       } else {
         setInterests(data ?? []);
+        setInterestsLoadedFor(new Set(ids));
       }
     };
 
@@ -212,6 +223,8 @@ export function RecipientsManager() {
     if (!confirmDeleteId || !user?.id) return;
     setDeleteError("");
     setIsDeletingRecipient(true);
+    const deletedAvatarUrl =
+      recipients.find((recipient) => recipient.id === confirmDeleteId)?.avatar_url ?? null;
     try {
       const { error } = await supabase
         .from("recipient_profiles")
@@ -219,6 +232,8 @@ export function RecipientsManager() {
         .eq("id", confirmDeleteId)
         .eq("user_id", user.id);
       if (error) throw error;
+      // Best effort: remove the deleted recipient's own photo file.
+      void releaseAvatarObject(supabase, user.id, deletedAvatarUrl);
       setRecipients((prev) =>
         prev.filter((recipient) => recipient.id !== confirmDeleteId)
       );
@@ -231,6 +246,14 @@ export function RecipientsManager() {
       setIsDeletingRecipient(false);
     }
   };
+
+  // /recipients?recipient=<id> opens that recipient's profile (for example
+  // right after importing a shared gift profile) until it is closed.
+  const deepLinkedRecipient =
+    deepLinkedRecipientId && !deepLinkDismissed && interestsLoadedFor.has(deepLinkedRecipientId)
+      ? recipients.find((recipient) => recipient.id === deepLinkedRecipientId) ?? null
+      : null;
+  const activeRecipient = selectedRecipient ?? deepLinkedRecipient;
 
   return (
     <div className="space-y-6">
@@ -313,17 +336,18 @@ export function RecipientsManager() {
         );
       })() : null}
 
-      {selectedRecipient ? (
+      {activeRecipient ? (
         <RecipientProfileModal
-          key={`${selectedRecipient.id}-${profileInitialTab}-${profileInitialEditing}`}
-          recipient={selectedRecipient}
-          interests={interestsByRecipient[selectedRecipient.id] ?? []}
-          savedCount={savedCounts?.[selectedRecipient.id] ?? (savedCounts ? 0 : null)}
+          key={`${activeRecipient.id}-${profileInitialTab}-${profileInitialEditing}`}
+          recipient={activeRecipient}
+          interests={interestsByRecipient[activeRecipient.id] ?? []}
+          savedCount={savedCounts?.[activeRecipient.id] ?? (savedCounts ? 0 : null)}
           authToken={authToken}
           initialTab={profileInitialTab}
           initialEditing={profileInitialEditing}
           onClose={() => {
             setSelectedRecipient(null);
+            setDeepLinkDismissed(true);
             setSavedRevision((revision) => revision + 1);
           }}
           onRecipientUpdated={(updated) => {

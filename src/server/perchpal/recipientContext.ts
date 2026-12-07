@@ -1,4 +1,5 @@
 import { splitRecipientRecommendationPreferences } from "@/lib/recipientRecommendationContext";
+import { birthdayForPrompt } from "@/lib/birthday";
 
 const MAX_RECIPIENT_LIST = 30;
 const MAX_INTERESTS = 20;
@@ -177,7 +178,7 @@ export function buildRecipientPromptContext(profile: PerchPalRecipientProfile) {
     relationship: profile.relationship,
     petType: profile.petType,
     gender: profile.gender,
-    birthday: profile.birthday,
+    birthday: birthdayForPrompt(profile.birthday),
     budget: {
       minimum: profile.budgetMin,
       maximum: profile.budgetMax,

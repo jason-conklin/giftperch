@@ -24,6 +24,9 @@ import { SavedGiftIdeasModal } from "./SavedGiftIdeasModal";
 import type { RecipientInterest, RecipientProfile } from "./RecipientsManager";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
+import { useAvatarCleanup } from "@/lib/hooks/useAvatarCleanup";
+import { formatBirthday, isBirthYearUnknown } from "@/lib/birthday";
+import { avatarExtension, avatarFileError } from "@/lib/avatarStorage";
 import { getRecipientInitialAvatarStyle } from "@/lib/recipientAvatar";
 import {
   buildRecipientPreferenceChanges,
@@ -120,6 +123,7 @@ export function RecipientProfileModal({
 }: Props) {
   const { user } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const avatarCleanup = useAvatarCleanup(supabase, user?.id);
   const [tab, setTab] = useState<Tab>(initialTab);
   const [editing, setEditing] = useState(initialEditing);
   const [draft, setDraft] = useState(() => makeDraft(recipient, interests));
@@ -220,18 +224,19 @@ export function RecipientProfileModal({
 
   async function uploadAvatar(file: File | undefined) {
     if (!file || !user?.id) return;
-    if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
-      setError("Choose an image smaller than 5 MB.");
+    const fileError = avatarFileError(file);
+    if (fileError) {
+      setError(fileError);
       return;
     }
     setUploading(true);
     setError("");
     try {
-      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const fileName = `${user.id}/${recipient.id}-${Date.now()}.${extension}`;
+      const fileName = `${user.id}/${recipient.id}-${Date.now()}.${avatarExtension(file)}`;
       const { error: uploadError } = await supabase.storage.from("recipient-avatars").upload(fileName, file, { upsert: true, contentType: file.type });
       if (uploadError) throw uploadError;
       const { data } = supabase.storage.from("recipient-avatars").getPublicUrl(fileName);
+      avatarCleanup.track(data.publicUrl);
       setDraft((current) => ({ ...current, avatarUrl: data.publicUrl, avatarIcon: "" }));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to upload photo.");
@@ -283,8 +288,10 @@ export function RecipientProfileModal({
         ...entry,
       }));
 
+      avatarCleanup.track(recipient.avatar_url);
       const { data: updated, error: profileError } = await supabase.from("recipient_profiles").update(payload).eq("id", recipient.id).eq("user_id", user.id).select().single();
       if (profileError) throw profileError;
+      avatarCleanup.flush();
       if (changes.deleteIds.length) {
         const { error: deleteError } = await supabase
           .from("recipient_interests")
@@ -360,9 +367,9 @@ export function RecipientProfileModal({
                     <label>Gender<select value={draft.gender} onChange={(event) => setDraft({ ...draft, gender: event.target.value })}><option value="">Prefer not to say</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
                     {draft.relationship === "Other" && <label className={styles.full}>Custom relationship<input value={draft.customRelationship} onChange={(event) => setDraft({ ...draft, customRelationship: event.target.value })} /></label>}
                     {draft.relationship === "Pet" && <label className={styles.full}>Pet type<select value={draft.petType} onChange={(event) => setDraft({ ...draft, petType: event.target.value })}><option value="">Select pet type</option>{RECIPIENT_PET_TYPES.map((item) => <option key={item}>{item}</option>)}</select></label>}
-                    <label className={styles.full}>Birthday<input type="date" value={draft.birthday} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setDraft({ ...draft, birthday: event.target.value })} /></label>
+                    <label className={styles.full}>Birthday<input type="date" value={draft.birthday} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setDraft({ ...draft, birthday: event.target.value })} />{isBirthYearUnknown(draft.birthday) ? <small>Birth year not shared. Change the year if you know it.</small> : null}</label>
                     <div className={`${styles.full} ${styles.avatarChoices}`}><span>Avatar</span>{RECIPIENT_AVATARS.map((item) => <button key={item.key} type="button" aria-pressed={draft.avatarIcon === item.key} title={item.label} onClick={() => setDraft({ ...draft, avatarIcon: item.key, avatarUrl: "" })}><Image src={item.src} alt="" width={34} height={34} unoptimized /></button>)}</div>
-                  </div> : <dl className={styles.readGrid}><div><dt>Name</dt><dd>{recipient.name}</dd></div><div><dt>Relationship</dt><dd>{recipient.relationship || "Not set"}</dd></div><div><dt>Gender</dt><dd>{recipient.gender ? recipient.gender[0].toUpperCase() + recipient.gender.slice(1) : "Not set"}</dd></div><div><dt>Birthday</dt><dd>{recipient.birthday ? new Date(`${recipient.birthday}T12:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) : "Not set"}</dd></div></dl>}
+                  </div> : <dl className={styles.readGrid}><div><dt>Name</dt><dd>{recipient.name}</dd></div><div><dt>Relationship</dt><dd>{recipient.relationship || "Not set"}</dd></div><div><dt>Gender</dt><dd>{recipient.gender ? recipient.gender[0].toUpperCase() + recipient.gender.slice(1) : "Not set"}</dd></div><div><dt>Birthday</dt><dd>{formatBirthday(recipient.birthday) ?? "Not set"}</dd></div></dl>}
                 </section>
                 <section className={styles.section}>
                   <div className={styles.sectionTitle}><span><Tag aria-hidden="true" /></span><h3>Budget preferences</h3></div>

@@ -15,6 +15,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_GOLD_ACTION } from "@/components/ui/appActionStyles";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
+import { useAvatarCleanup } from "@/lib/hooks/useAvatarCleanup";
+import { avatarExtension, avatarFileError } from "@/lib/avatarStorage";
 import { getRecipientInitialAvatarStyle } from "@/lib/recipientAvatar";
 import {
   buildRecipientPreferenceChanges,
@@ -90,6 +92,7 @@ export function AddRecipientModal({
 }: Props) {
   const { user } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const avatarCleanup = useAvatarCleanup(supabase, user?.id);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [customInterest, setCustomInterest] = useState("");
   const [error, setError] = useState("");
@@ -199,15 +202,15 @@ export function AddRecipientModal({
 
   async function uploadAvatar(file: File | undefined) {
     if (!file || !user?.id) return;
-    if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
-      setError("Choose an image smaller than 5 MB.");
+    const fileError = avatarFileError(file);
+    if (fileError) {
+      setError(fileError);
       return;
     }
     setUploading(true);
     setError("");
     try {
-      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const fileName = `${user.id}/new-${Date.now()}.${extension}`;
+      const fileName = `${user.id}/new-${Date.now()}.${avatarExtension(file)}`;
       const { error: uploadError } = await supabase.storage
         .from("recipient-avatars")
         .upload(fileName, file, { upsert: true, contentType: file.type });
@@ -215,6 +218,7 @@ export function AddRecipientModal({
       const { data } = supabase.storage
         .from("recipient-avatars")
         .getPublicUrl(fileName);
+      avatarCleanup.track(data.publicUrl);
       setDraft((current) => ({
         ...current,
         avatarUrl: data.publicUrl,
@@ -272,6 +276,7 @@ export function AddRecipientModal({
     let stage: "profile" | "preferences" = "profile";
     try {
       let profile = pendingRecipient;
+      avatarCleanup.track(pendingRecipient?.avatar_url);
       if (profile) {
         const { data, error: updateError } = await supabase
           .from("recipient_profiles")
@@ -293,6 +298,7 @@ export function AddRecipientModal({
       }
       setPendingRecipient(profile);
       onProfilePersisted(profile);
+      avatarCleanup.flush();
       stage = "preferences";
 
       const { data: existingRows, error: existingError } = await supabase

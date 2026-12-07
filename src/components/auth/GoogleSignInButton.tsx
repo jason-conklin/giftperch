@@ -2,8 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
+import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
 
-export function GoogleSignInButton() {
+export function GoogleSignInButton({
+  redirectPath,
+}: {
+  /** Same-site path to continue to after Google sign-in. */
+  redirectPath?: string;
+} = {}) {
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [error, setError] = useState("");
@@ -14,7 +20,10 @@ export function GoogleSignInButton() {
     try {
       const redirectTo =
         typeof window !== "undefined"
-          ? `${window.location.origin}/auth/login?redirect=/dashboard`
+          ? `${window.location.origin}${buildAuthHref(
+              "login",
+              safeInternalPath(redirectPath),
+            )}`
           : undefined;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",

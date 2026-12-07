@@ -43,6 +43,28 @@ const nextConfig: NextConfig = {
       { source: "/about", destination: "/", permanent: true },
     ];
   },
+  async headers() {
+    return [
+      {
+        // Shared gift profiles: the share token in the URL must not leak via
+        // the Referer header, the page must never be indexed, and responses
+        // must not be cached by browsers or intermediaries.
+        source: "/profile/:shareToken*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
+        ],
+      },
+      {
+        source: "/api/gift-profiles/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

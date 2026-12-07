@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 
 const navItems = [
   { label: "Blog", href: "/blog" },
@@ -28,10 +29,28 @@ export default function MarketingLayout({
   const year = new Date().getFullYear();
   const pathname = usePathname();
   const isLandingPage = pathname === "/";
-  // Journal pages render their own full-bleed sections and containers;
-  // other public pages keep the original centered column.
-  const isEditorialPage = pathname === "/blog" || pathname.startsWith("/blog/");
+  // Journal and shared gift profile pages render their own full-bleed
+  // sections and containers; other public pages keep the centered column.
+  const isEditorialPage =
+    pathname === "/blog" ||
+    pathname.startsWith("/blog/") ||
+    pathname.startsWith("/profile/");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Shared gift profile pages are often opened by people who already use
+  // GiftPerch, so their header reflects the session. The session is only
+  // known in the browser: until it resolves, the header keeps the space with
+  // an invisible placeholder (identical on the server and the first client
+  // render), so there is neither a hydration mismatch nor a Login -> Dashboard
+  // flicker. Every other marketing page keeps its static Login / Sign Up.
+  const { status: sessionStatus } = useSupabaseSession();
+  const isSharedProfilePage = pathname.startsWith("/profile/");
+  const headerAuth: "guest" | "member" | "pending" = !isSharedProfilePage
+    ? "guest"
+    : sessionStatus === "authenticated"
+      ? "member"
+      : sessionStatus === "unauthenticated"
+        ? "guest"
+        : "pending";
 
   const renderNavLink = (
     item: (typeof navItems)[number],
@@ -114,18 +133,35 @@ export default function MarketingLayout({
             >
               {navItems.map((item) => renderNavLink(item, "desktop"))}
             </nav>
-            <Link
-              href="/auth/login"
-              className="gp-btn gp-btn--secondary gp-btn--sm px-4"
-            >
-              Login
-            </Link>
-            <Link
-              href="/auth/signup"
-              className="gp-btn gp-btn--gold gp-btn--sm px-4"
-            >
-              Sign Up
-            </Link>
+            {headerAuth === "member" ? (
+              <Link
+                href="/dashboard"
+                className="gp-btn gp-btn--gold gp-btn--sm px-4"
+              >
+                Go to dashboard
+              </Link>
+            ) : (
+              <div
+                className="flex items-center gap-2.5"
+                aria-hidden={headerAuth === "pending" ? true : undefined}
+                style={headerAuth === "pending" ? { visibility: "hidden" } : undefined}
+              >
+                <Link
+                  href="/auth/login"
+                  className="gp-btn gp-btn--secondary gp-btn--sm px-4"
+                  tabIndex={headerAuth === "pending" ? -1 : undefined}
+                >
+                  Login
+                </Link>
+                <Link
+                  href="/auth/signup"
+                  className="gp-btn gp-btn--gold gp-btn--sm px-4"
+                  tabIndex={headerAuth === "pending" ? -1 : undefined}
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -151,6 +187,16 @@ export default function MarketingLayout({
           >
             <div className="flex flex-col gap-3">
               {navItems.map((item) => renderNavLink(item, "mobile"))}
+              {headerAuth === "member" ? (
+                <Link
+                  href="/dashboard"
+                  className="gp-btn gp-btn--gold w-full justify-center"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  Go to dashboard
+                </Link>
+              ) : headerAuth === "pending" ? null : (
+              <>
               <Link
                 href="/auth/login"
                 className={`w-full justify-center ${
@@ -173,6 +219,8 @@ export default function MarketingLayout({
               >
                 Get started
               </Link>
+              </>
+              )}
             </div>
           </div>
         ) : null}

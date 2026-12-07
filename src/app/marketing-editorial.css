@@ -555,6 +555,127 @@
     box-shadow: 0 30px 60px -32px rgba(15, 61, 62, 0.45);
   }
 
+  /* Shared gift profile (/profile/[shareToken]) */
+  .gp-gift-layout {
+    display: grid;
+    gap: 2.5rem;
+    grid-template-areas:
+      "head"
+      "action"
+      "details";
+  }
+
+  @media (min-width: 1024px) {
+    .gp-gift-layout {
+      grid-template-columns: minmax(0, 1fr) minmax(22rem, 26rem);
+      grid-template-areas:
+        "head action"
+        "details action";
+      column-gap: clamp(3rem, 5vw, 5.5rem);
+      row-gap: 3rem;
+      align-items: start;
+    }
+  }
+
+  .gp-gift-head {
+    grid-area: head;
+    min-width: 0;
+  }
+
+  .gp-gift-details {
+    grid-area: details;
+    min-width: 0;
+  }
+
+  .gp-gift-action {
+    grid-area: action;
+    min-width: 0;
+  }
+
+  @media (min-width: 1024px) {
+    .gp-gift-action {
+      position: sticky;
+      top: 6.5rem;
+    }
+  }
+
+  .gp-gift-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 3px solid #ffffff;
+    background: linear-gradient(160deg, #f6ecd3 0%, #efe2c0 100%);
+    color: #0f3d3e;
+    font-family: var(--font-display);
+    font-weight: 600;
+    box-shadow:
+      0 0 0 1px rgba(196, 154, 63, 0.45),
+      0 18px 36px -20px rgba(15, 61, 62, 0.5);
+  }
+
+  .gp-gift-section {
+    border-top: 1px solid rgba(15, 61, 62, 0.1);
+    padding-block: 2rem;
+  }
+
+  .gp-gift-section:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .gp-gift-section-title {
+    font-family: var(--font-display);
+    font-size: clamp(1.35rem, 1.8vw, 1.6rem);
+    font-weight: 600;
+    line-height: 1.2;
+    color: #0f3d3e;
+  }
+
+  .gp-gift-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border-radius: 9999px;
+    border: 1px solid rgba(196, 154, 63, 0.55);
+    background: #fbf1d6;
+    padding: 0.45rem 0.95rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #0f3d3e;
+    overflow-wrap: anywhere;
+  }
+
+  .gp-gift-chip--avoid {
+    border-color: rgba(139, 52, 45, 0.2);
+    background: #f8ece8;
+    color: #7a2f28;
+  }
+
+  .gp-gift-panel {
+    border-radius: 1.5rem;
+    border: 1px solid rgba(15, 61, 62, 0.1);
+    background: #ffffff;
+    padding: clamp(1.4rem, 2.4vw, 2rem);
+    box-shadow: 0 24px 48px -30px rgba(15, 61, 62, 0.42);
+  }
+
+  .gp-gift-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #0f3d3e;
+  }
+
+  .gp-gift-field .gp-input {
+    font-weight: 500;
+    min-height: 2.75rem;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .gp-ed-card,
     .gp-ed-card img,

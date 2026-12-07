@@ -8,6 +8,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { PerchPalLoader } from "@/components/perchpal/PerchPalLoader";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
+import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
 
 type AuthMode = "password" | "magic";
 
@@ -16,7 +17,8 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const { status } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
-  const redirectTarget = searchParams?.get("redirect") ?? "/dashboard";
+  const redirectTarget = safeInternalPath(searchParams?.get("redirect"));
+  const hasReturnPath = redirectTarget !== "/dashboard";
 
   const [mode, setMode] = useState<AuthMode>("password");
   const [email, setEmail] = useState("");
@@ -44,13 +46,17 @@ function LoginContent() {
           password,
         });
         if (error) throw error;
-        setMessage("Welcome back! Redirecting you to your dashboard...");
+        setMessage(
+          hasReturnPath
+            ? "Welcome back! Taking you back where you left off..."
+            : "Welcome back! Redirecting you to your dashboard..."
+        );
         router.replace(redirectTarget);
         router.refresh();
       } else {
         const redirectTo =
           typeof window !== "undefined"
-            ? `${window.location.origin}/auth/login`
+            ? `${window.location.origin}${hasReturnPath ? buildAuthHref("login", redirectTarget) : "/auth/login"}`
             : undefined;
         const { error } = await supabase.auth.signInWithOtp({
           email,
@@ -185,12 +191,12 @@ function LoginContent() {
         </div>
       </div>
 
-      <GoogleSignInButton />
+      <GoogleSignInButton redirectPath={redirectTarget} />
 
       <p className="text-center text-sm text-gp-evergreen/80">
         Need an account?{" "}
         <Link
-          href="/auth/signup"
+          href={buildAuthHref("signup", hasReturnPath ? redirectTarget : null)}
           className="font-semibold text-gp-evergreen underline-offset-4 hover:underline"
         >
           Join GiftPerch

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { birthdayForPrompt } from "@/lib/birthday";
 import OpenAI from "openai";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
 import {
@@ -549,7 +550,7 @@ export async function POST(request: NextRequest) {
       doNotSuggestCanonical: string[],
     ): Promise<GiftSuggestion[]> => {
       const userMessageContent = {
-        recipient,
+        recipient: { ...recipient, birthday: birthdayForPrompt(recipient.birthday) },
         occasion,
         budget_min: resolvedBudgetMin,
         budget_max: resolvedBudgetMax,

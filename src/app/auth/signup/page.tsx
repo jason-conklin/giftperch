@@ -8,13 +8,15 @@ import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { PerchPalLoader } from "@/components/perchpal/PerchPalLoader";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
+import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
 
 function SignupContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { status } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
-  const redirectTarget = searchParams?.get("redirect") ?? "/dashboard";
+  const redirectTarget = safeInternalPath(searchParams?.get("redirect"));
+  const hasReturnPath = redirectTarget !== "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,9 +37,16 @@ function SignupContent() {
     setMessage("");
 
     try {
+      // Email confirmation links bring people back through the login page,
+      // which then continues to the sanitized return path.
+      const emailRedirectTo =
+        typeof window !== "undefined" && hasReturnPath
+          ? `${window.location.origin}${buildAuthHref("login", redirectTarget)}`
+          : undefined;
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
+        options: emailRedirectTo ? { emailRedirectTo } : undefined,
       });
       if (error) throw error;
 
@@ -59,12 +68,18 @@ function SignupContent() {
       }
 
       if (session) {
-        setMessage("Account created! Redirecting to your dashboard...");
+        setMessage(
+          hasReturnPath
+            ? "Account created! Taking you back where you left off..."
+            : "Account created! Redirecting to your dashboard..."
+        );
         router.replace(redirectTarget);
         router.refresh();
       } else {
         setMessage(
-          "Account created. Please confirm via the email we just sent you."
+          hasReturnPath
+            ? "Account created. Confirm your email using the link we just sent, and we'll bring you right back."
+            : "Account created. Please confirm via the email we just sent you."
         );
       }
     } catch (err) {
@@ -168,12 +183,12 @@ function SignupContent() {
         </div>
       </div>
 
-      <GoogleSignInButton />
+      <GoogleSignInButton redirectPath={redirectTarget} />
 
       <p className="text-center text-sm text-gp-evergreen/80">
         Already have an account?{" "}
         <Link
-          href="/auth/login"
+          href={buildAuthHref("login", hasReturnPath ? redirectTarget : null)}
           className="font-semibold text-gp-evergreen underline-offset-4 hover:underline"
         >
           Sign in
