@@ -8,6 +8,8 @@ import {
   isEmailVerified,
   looksLikeEmail,
   newPasswordError,
+  PASSWORD_POLICY_TEXT,
+  passwordRequirements,
   passwordUpdateErrorMessage,
   recoveryLinkError,
   signInMethods,
@@ -35,10 +37,10 @@ test("email verification reads email_confirmed_at", () => {
 test("new password checks", () => {
   assert.equal(newPasswordError("", ""), "Enter a new password.");
   assert.match(newPasswordError("short1", "short1") ?? "", /at least 8/);
-  assert.match(newPasswordError("lettersonly", "lettersonly") ?? "", /Mix letters/);
+  assert.match(newPasswordError("lettersonly", "lettersonly") ?? "", /upper and lower case/);
   assert.match(newPasswordError("x".repeat(60) + "1".repeat(20), "") ?? "", /at most 72/);
   assert.match(
-    newPasswordError("me1@example.com", "me1@example.com", { email: "ME1@example.com" }) ?? "",
+    newPasswordError("Me1@example.com", "Me1@example.com", { email: "ME1@example.com" }) ?? "",
     /email address/,
   );
   assert.match(
@@ -48,6 +50,29 @@ test("new password checks", () => {
   assert.equal(newPasswordError("Good-pass-1", ""), "Confirm your new password.");
   assert.equal(newPasswordError("Good-pass-1", "Good-pass-2"), "The passwords don't match.");
   assert.equal(newPasswordError("Good-pass-1", "Good-pass-1", { currentPassword: "Old-pass-1" }), null);
+});
+
+test("requirements mirror the production Supabase policy (lower, upper, digit, symbol, 8+)", () => {
+  const allMet = (password: string) => passwordRequirements(password).every((rule) => rule.met);
+  // Accepted by Supabase's lower_upper_letters_digits_symbols policy.
+  assert.equal(allMet("Good-pass-1"), true);
+  assert.equal(allMet("Abcdefg1!"), true);
+  assert.equal(allMet("Abcdef1`"), true);
+  // Rejected by Supabase: each misses one required set, or is too short.
+  assert.equal(allMet("good-pass-1"), false); // no upper case
+  assert.equal(allMet("GOOD-PASS-1"), false); // no lower case
+  assert.equal(allMet("Good-pass-x"), false); // no digit
+  assert.equal(allMet("Goodpass11"), false); // no symbol
+  assert.equal(allMet("Good pass 1"), false); // a space is not one of Supabase's symbols
+  assert.equal(allMet("Goodpass1£"), false); // nor is a non-ASCII symbol
+  assert.equal(allMet("Go-od1"), false); // too short
+  for (const rejected of ["good-pass-1", "Goodpass11", "Good pass 1"]) {
+    assert.notEqual(newPasswordError(rejected, rejected), null, rejected);
+  }
+  // The strength meter never rates a policy-failing password above "Weak".
+  assert.equal(estimatePasswordStrength("averyveryverylongpassphrase1").label, "Weak");
+  assert.equal(estimatePasswordStrength("Tr4il-Mix-Coffee-77").label, "Strong");
+  assert.match(PASSWORD_POLICY_TEXT, /upper and lower case letters, a number and a symbol/);
 });
 
 test("strength estimate", () => {

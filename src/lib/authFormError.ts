@@ -6,6 +6,8 @@
  * empty or "{}" message, so those get a readable sentence instead.
  */
 
+import { PASSWORD_POLICY_TEXT } from "./accountSecurity";
+
 const UNAVAILABLE =
   "We couldn't reach our sign-in service. Please wait a moment and try again.";
 const GENERIC = "Something went wrong. Please try again.";
@@ -36,6 +38,13 @@ export function authFormErrorMessage(error: unknown): string {
     err.code === "over_email_send_rate_limit"
   ) {
     return RATE_LIMITED;
+  }
+  if (err.code === "weak_password") {
+    const reasons = (error as { reasons?: unknown }).reasons;
+    if (Array.isArray(reasons) && reasons.includes("pwned")) {
+      return "That password has appeared in a known data breach. Choose a different one.";
+    }
+    return `That password doesn't meet the requirements. ${PASSWORD_POLICY_TEXT}`;
   }
   if (err.name === "AuthRetryableFetchError" || (status !== null && (status === 0 || status >= 500))) {
     return UNAVAILABLE;

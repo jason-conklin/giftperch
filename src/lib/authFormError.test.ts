@@ -17,6 +17,12 @@ test("a network failure (status 0) reads as unavailable", () => {
 test("rate limits get their own message", () => {
   assert.match(authFormErrorMessage({ status: 429, message: "Email rate limit exceeded" }), /Too many attempts/);
   assert.match(authFormErrorMessage({ code: "over_email_send_rate_limit", status: 400 }), /Too many attempts/);
+  // Supabase's weak_password message lists raw character sets; show the policy instead.
+  assert.match(
+    authFormErrorMessage({ code: "weak_password", status: 422, reasons: ["characters"], message: "Password should contain at least one character of each: abc..." }),
+    /upper and lower case letters, a number and a symbol/,
+  );
+  assert.match(authFormErrorMessage({ code: "weak_password", status: 422, reasons: ["pwned"] }), /data breach/);
 });
 
 test("Supabase's messages for user mistakes are kept", () => {

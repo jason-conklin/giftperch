@@ -65,6 +65,8 @@ export function estimatePasswordStrength(password: string): PasswordStrength {
   if (password.length >= 12) points += 1;
   if (password.length >= 16) points += 1;
   if (repetitive) points = Math.min(points, 1);
+  // Never rate a password the server policy would reject as better than "Weak".
+  if (!passwordRequirements(password).every((rule) => rule.met)) points = Math.min(points, 1);
   if (points <= 1) return { score: 1, label: "Weak" };
   if (points === 2) return { score: 2, label: "Fair" };
   if (points <= 4) return { score: 3, label: "Good" };
@@ -73,6 +75,18 @@ export function estimatePasswordStrength(password: string): PasswordStrength {
 
 export type PasswordRequirement = { id: string; label: string; met: boolean };
 
+/**
+ * The symbols Supabase Auth accepts for its "lowercase, uppercase, digits and
+ * symbols" password policy (the project's setting). Supabase checks that the
+ * password contains at least one character from each set, so a space or a
+ * non-ASCII symbol does not count as a symbol.
+ */
+export const PASSWORD_SYMBOLS = "!@#$%^&*()_+-=[]{};'\\:\"|<>?,./`~";
+
+const hasAny = (password: string, characters: string) =>
+  [...characters].some((character) => password.includes(character));
+
+/** Mirrors the production Supabase Auth password policy (Authentication > Providers > Email). */
 export function passwordRequirements(password: string): PasswordRequirement[] {
   return [
     {
@@ -81,12 +95,17 @@ export function passwordRequirements(password: string): PasswordRequirement[] {
       met: password.length >= PASSWORD_MIN_LENGTH,
     },
     {
-      id: "mix",
-      label: "A mix of letters and numbers or symbols",
-      met: /[A-Za-z]/.test(password) && /[^A-Za-z]/.test(password),
+      id: "case",
+      label: "Upper and lower case letters",
+      met: /[a-z]/.test(password) && /[A-Z]/.test(password),
     },
+    { id: "digit", label: "A number", met: /[0-9]/.test(password) },
+    { id: "symbol", label: "A symbol, such as ! ? # or -", met: hasAny(password, PASSWORD_SYMBOLS) },
   ];
 }
+
+/** One sentence describing the password policy, for forms without the checklist. */
+export const PASSWORD_POLICY_TEXT = `Use at least ${PASSWORD_MIN_LENGTH} characters, with upper and lower case letters, a number and a symbol.`;
 
 /**
  * Checks a new password and its confirmation before anything is sent to Supabase.
@@ -105,7 +124,7 @@ export function newPasswordError(
     return `Use at most ${PASSWORD_MAX_LENGTH} characters.`;
   }
   if (!passwordRequirements(password).every((rule) => rule.met)) {
-    return "Mix letters with numbers or symbols.";
+    return "Include upper and lower case letters, a number and a symbol.";
   }
   const email = options.email?.trim().toLowerCase();
   if (email && password.toLowerCase() === email) {
@@ -134,7 +153,7 @@ export function passwordUpdateErrorMessage(error: AuthErrorLike | null | undefin
         return "That password has appeared in a known data breach. Choose a different one.";
       }
       if (reasons.includes("characters")) {
-        return "That password doesn't meet the requirements. Include upper and lower case letters, numbers and symbols.";
+        return `That password doesn't meet the requirements. ${PASSWORD_POLICY_TEXT}`;
       }
       return "That password is too weak. Choose a longer, less common password.";
     }

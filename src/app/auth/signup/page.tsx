@@ -10,6 +10,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
 import { authFormErrorMessage } from "@/lib/authFormError";
+import { PASSWORD_POLICY_TEXT } from "@/lib/accountSecurity";
 
 function SignupContent() {
   const router = useRouter();
@@ -135,10 +136,15 @@ function SignupContent() {
             id="password"
             name="password"
             required
+            autoComplete="new-password"
+            aria-describedby="password-policy"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             className="w-full rounded-2xl border border-gp-gold/50 bg-transparent px-4 py-2 text-gp-evergreen focus:border-gp-evergreen focus:outline-none"
           />
+          <p id="password-policy" className="text-xs text-gp-evergreen/70">
+            {PASSWORD_POLICY_TEXT}
+          </p>
         </div>
 
         <button
