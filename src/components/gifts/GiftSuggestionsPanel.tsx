@@ -12,6 +12,7 @@ import {
 } from "@/components/recipients/RecipientSelector";
 import { FirstSuggestionsTipBanner } from "@/components/gifts/FirstSuggestionsTipBanner";
 import { GiftPreviewImage } from "@/components/gifts/GiftPreviewImage";
+import { GiftIdeasEmptyState } from "@/components/gifts/GiftIdeasEmptyState";
 import { resolveGiftPreviewSource } from "@/lib/gifts/getGiftPreviewIcon";
 import { resolveGiftProductDestination } from "@/lib/gifts/resolveGiftProductDestination";
 import { buildGiftSuggestionRequestPayload } from "@/lib/gifts/giftSuggestionContext";
@@ -1326,10 +1327,7 @@ export function GiftSuggestionsPanel({ onFirstRunComplete }: GiftSuggestionsPane
       )}
 
       {recipients.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gp-evergreen/30 bg-gp-cream/60 p-6 text-sm text-gp-evergreen">
-          Add a recipient profile first so PerchPal knows who you are gifting
-          for.
-        </div>
+        <GiftIdeasEmptyState />
       ) : (
         <>
           <form

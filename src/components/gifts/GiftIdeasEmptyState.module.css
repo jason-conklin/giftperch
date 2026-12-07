@@ -1,0 +1,138 @@
+/* Gift Ideas empty state (no recipients yet). Matches the Recipients page empty state. */
+
+.card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  border: 1px solid #e8dfca;
+  border-radius: 18px;
+  background: #fffdf7;
+  padding: 44px 24px 32px;
+  text-align: center;
+  box-shadow: 0 10px 28px rgb(15 61 62 / 0.045);
+}
+
+.icon {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  place-items: center;
+  border: 1px solid #ecd9a4;
+  border-radius: 50%;
+  background: #fbf1d6;
+  color: var(--color-gp-app-evergreen);
+}
+
+.icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.title {
+  color: var(--color-gp-app-evergreen);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.text {
+  max-width: 34rem;
+  color: var(--color-gp-app-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.cta {
+  min-height: 40px;
+  padding-inline: 18px;
+  font-size: 13px;
+}
+
+.cta svg {
+  width: 16px;
+  height: 16px;
+}
+
+.steps {
+  display: grid;
+  width: 100%;
+  max-width: 760px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+  text-align: left;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid rgb(15 61 62 / 0.1);
+  border-radius: 12px;
+  background: white;
+  padding: 12px 14px;
+}
+
+.stepIcon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9px;
+  background: #f6f1e4;
+  color: #0f5150;
+}
+
+.stepIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.stepTitle {
+  color: var(--color-gp-app-evergreen);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.stepNumber {
+  color: var(--color-gp-app-gold-strong);
+}
+
+.stepText {
+  margin-top: 2px;
+  color: var(--color-gp-app-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.footnote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: rgb(15 61 62 / 0.6);
+  font-size: 12px;
+}
+
+.footnote svg {
+  width: 14px;
+  height: 14px;
+  color: var(--color-gp-app-gold-strong);
+}
+
+@media (max-width: 720px) {
+  .card {
+    padding: 32px 16px 24px;
+  }
+
+  .steps {
+    grid-template-columns: 1fr;
+  }
+
+  .title {
+    font-size: 21px;
+  }
+}

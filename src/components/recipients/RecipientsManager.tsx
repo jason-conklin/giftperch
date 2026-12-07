@@ -94,6 +94,10 @@ export function RecipientsManager() {
   const searchParams = useSearchParams();
   const deepLinkedRecipientId = searchParams?.get("recipient") ?? null;
   const [deepLinkDismissed, setDeepLinkDismissed] = useState(false);
+  // /recipients?new=1 opens the add-recipient form (for example from the
+  // Gift Ideas empty state) once, after the page has loaded.
+  const createRequested = searchParams?.get("new") === "1";
+  const [createLinkHandled, setCreateLinkHandled] = useState(false);
   // Recipient ids whose interests have finished loading; the profile modal
   // reads interests once on open, so a deep link waits for them.
   const [interestsLoadedFor, setInterestsLoadedFor] = useState<ReadonlySet<string>>(
@@ -204,6 +208,17 @@ export function RecipientsManager() {
     );
   }, [interests]);
 
+  const closeCreateForm = () => {
+    setIsFormOpen(false);
+    if (createRequested && !createLinkHandled) {
+      setCreateLinkHandled(true);
+      // Drop ?new=1 so a refresh doesn't reopen the form.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("new");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+
   const openCreateForm = () => {
     setFormMessage("");
     setIsFormOpen(true);
@@ -254,6 +269,8 @@ export function RecipientsManager() {
       ? recipients.find((recipient) => recipient.id === deepLinkedRecipientId) ?? null
       : null;
   const activeRecipient = selectedRecipient ?? deepLinkedRecipient;
+  const showCreateForm =
+    isFormOpen || (createRequested && !createLinkHandled && !isLoading);
 
   return (
     <div className="space-y-6">
@@ -286,7 +303,7 @@ export function RecipientsManager() {
         notices={<>
           {error && <div role="alert" className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
           {overviewError && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-gp-evergreen">{overviewError}</div>}
-          {formMessage && !isFormOpen && <div role="status" className="rounded-lg border border-green-200 bg-green-100 px-4 py-2 text-sm text-gp-evergreen">{formMessage}</div>}
+          {formMessage && !showCreateForm && <div role="status" className="rounded-lg border border-green-200 bg-green-100 px-4 py-2 text-sm text-gp-evergreen">{formMessage}</div>}
         </>}
       />
 
@@ -371,9 +388,9 @@ export function RecipientsManager() {
         />
       ) : null}
 
-      {isFormOpen ? (
+      {showCreateForm ? (
         <AddRecipientModal
-          onClose={() => setIsFormOpen(false)}
+          onClose={closeCreateForm}
           onProfilePersisted={(recipient) => {
             setRecipients((current) => current.some((item) => item.id === recipient.id)
               ? current.map((item) => item.id === recipient.id ? recipient : item)
@@ -386,7 +403,7 @@ export function RecipientsManager() {
             ]);
           }}
           onComplete={() => {
-            setIsFormOpen(false);
+            closeCreateForm();
             setFormMessage("Recipient added successfully.");
           }}
         />

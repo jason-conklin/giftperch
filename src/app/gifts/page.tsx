@@ -17,7 +17,6 @@ import { FirstGenerationGuideBanner } from "@/components/gifts/FirstGenerationGu
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { useLocalFlag } from "@/hooks/useLocalFlag";
-import { Sparkles } from "lucide-react";
 
 export default function GiftsPage() {
   const { user, status } = useSupabaseSession();
@@ -64,18 +63,13 @@ export default function GiftsPage() {
           <PageShell
             hero={
               <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex min-w-0 items-center gap-4">
-                  <span className="flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-[#fbf1d9] text-[#b17d13]">
-                    <Sparkles className="h-7 w-7" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h1 className="font-display text-4xl font-semibold leading-none text-gp-app-evergreen sm:text-[2.75rem]">
-                      Gift Ideas
-                    </h1>
-                    <p className="mt-1.5 text-sm text-gp-app-muted sm:text-base">
-                      Personalized recommendations from PerchPal, matched with real products you can buy.
-                    </p>
-                  </div>
+                <div className="min-w-0">
+                  <h1 className="font-display text-4xl font-semibold leading-none text-gp-app-evergreen sm:text-[2.75rem]">
+                    Gift Ideas
+                  </h1>
+                  <p className="mt-1.5 text-sm text-gp-app-muted sm:text-base">
+                    Personalized recommendations from PerchPal, matched with real products you can buy.
+                  </p>
                 </div>
                 <button
                   type="button"
