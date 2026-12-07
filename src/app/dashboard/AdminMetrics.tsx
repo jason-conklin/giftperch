@@ -12,33 +12,42 @@ type Metrics = {
   giftSuggestions: number;
 };
 
-const ADMIN_EMAILS = new Set(["giftperch@gmail.com", "jasonconklin64@gmail.com"]);
-
+/**
+ * Admin-only dashboard card. Whether the user is an administrator is decided by
+ * the server (/api/admin/metrics answers 403 to everyone else); the browser
+ * keeps no list of administrators and renders nothing unless the server
+ * returned metrics.
+ */
 export function AdminMetrics() {
   const { user, status } = useSupabaseSession();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authorized, setAuthorized] = useState(false);
 
   useEffect(() => {
     const load = async () => {
-      if (status !== "authenticated" || !user?.email) return;
-      if (!ADMIN_EMAILS.has(user.email.toLowerCase())) return;
+      setAuthorized(false);
+      setMetrics(null);
+      if (status !== "authenticated" || !user?.id) return;
 
       try {
-        setLoading(true);
         setError(null);
 
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData.session?.access_token;
+        if (!token) return;
 
         const res = await fetch("/api/admin/metrics", {
-          credentials: "include",
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}` },
         });
+
+        // Not an administrator (or signed out): show nothing at all.
+        if (res.status === 401 || res.status === 403) return;
+        setAuthorized(true);
+        setLoading(true);
 
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -56,10 +65,9 @@ export function AdminMetrics() {
     };
 
     void load();
-  }, [status, user?.email, supabase]);
+  }, [status, user?.id, supabase]);
 
-  if (status !== "authenticated" || !user?.email) return null;
-  if (!ADMIN_EMAILS.has(user.email.toLowerCase())) return null;
+  if (status !== "authenticated" || !authorized) return null;
 
   return (
     <section className="gp-card-soft border border-gp-evergreen/15 bg-white/90 shadow-sm">

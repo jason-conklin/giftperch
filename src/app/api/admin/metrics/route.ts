@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
-
-const ADMIN_EMAILS = new Set(["giftperch@gmail.com", "jasonconklin64@gmail.com"]);
+import { isAdminUser, userFromRequest } from "@/server/adminAuth";
 
 export const dynamic = "force-dynamic";
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
 
 async function countTable(
   supabase: ReturnType<typeof getSupabaseServerClient>,
@@ -55,25 +56,13 @@ async function listUsersAdmin(
 
 export async function GET(request: Request) {
   const supabase = getSupabaseServerClient();
-  const authHeader = request.headers.get("authorization") || "";
-  const token = authHeader.replace(/Bearer\s+/i, "").trim();
-
-  if (!token) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const user = await userFromRequest(supabase, request.headers);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
   }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser(token);
-  const resolvedEmail = user?.email?.toLowerCase() ?? null;
-
-  if (userError || !resolvedEmail) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (!ADMIN_EMAILS.has(resolvedEmail)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Server-side authorization; the list of administrators never leaves the server.
+  if (!isAdminUser(user)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE });
   }
 
   try {
@@ -90,14 +79,18 @@ export async function GET(request: Request) {
       }
     }
 
-    return NextResponse.json({
-      users,
-      registeredUserEmails,
-      recipientProfiles,
-      giftSuggestions: giftSuggestions ?? 0,
-    });
+    return NextResponse.json(
+      {
+        users,
+        registeredUserEmails,
+        recipientProfiles,
+        giftSuggestions: giftSuggestions ?? 0,
+      },
+      { headers: NO_STORE },
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load metrics";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("Admin metrics failed", message);
+    return NextResponse.json({ error: "Failed to load metrics" }, { status: 500, headers: NO_STORE });
   }
 }
