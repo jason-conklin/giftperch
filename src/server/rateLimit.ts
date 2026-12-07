@@ -25,6 +25,13 @@ export const RATE_LIMITS = {
   passwordResetIp: { scope: "password-reset:ip", limit: 10, windowSeconds: 900 },
   /** Password reset / set-password emails, per email address (hashed). */
   passwordResetEmail: { scope: "password-reset:email", limit: 3, windowSeconds: 900 },
+  /**
+   * Unsubscribe POSTs. One-click unsubscribes (RFC 8058) arrive from mailbox providers' shared
+   * servers, so the per-address ceiling is generous; the tight limit is per token (tokens are
+   * unguessable, so this only bounds repeats).
+   */
+  unsubscribeIp: { scope: "notification-unsubscribe:ip", limit: 300, windowSeconds: 600 },
+  unsubscribeToken: { scope: "notification-unsubscribe:token", limit: 10, windowSeconds: 600 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitResult = { allowed: boolean; retryAfter: number };
