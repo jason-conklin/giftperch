@@ -55,6 +55,14 @@ export function PasswordDialog({ mode, supabase, userId, email, onClose, onChang
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [emailSent, setEmailSent] = useState(false);
+  // "change" can switch to the email-link view when the current password is
+  // unknown (forgotten, or an account first created with a magic link, which
+  // Supabase gives a random password the person never saw).
+  const [view, setView] = useState<PasswordDialogMode>(mode);
+  useEffect(() => {
+    // The focused "Forgot" button is gone after switching; keep focus in the dialog.
+    if (view !== mode) closeRef.current?.focus();
+  }, [view, mode]);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -218,7 +226,7 @@ export function PasswordDialog({ mode, supabase, userId, email, onClose, onChang
         <header className={styles.dialogHeader}>
           <div>
             <p>Account security</p>
-            <h2 id="password-dialog-title">{TITLES[mode]}</h2>
+            <h2 id="password-dialog-title">{TITLES[view]}</h2>
           </div>
           <button
             ref={closeRef}
@@ -231,7 +239,7 @@ export function PasswordDialog({ mode, supabase, userId, email, onClose, onChang
           </button>
         </header>
 
-        {mode === "change" ? (
+        {view === "change" ? (
           <form className={styles.dialogBody} onSubmit={handleChange} noValidate>
             <p id="password-dialog-description" className={styles.dialogIntro}>
               Enter your current password, then choose a new one. You&apos;ll stay signed in here
@@ -261,6 +269,18 @@ export function PasswordDialog({ mode, supabase, userId, email, onClose, onChang
                 spellCheck={false}
                 autoCapitalize="none"
               />
+              <button
+                type="button"
+                className="cursor-pointer self-start text-sm font-semibold text-gp-evergreen underline-offset-4 hover:underline disabled:cursor-not-allowed"
+                onClick={() => {
+                  clearSecrets();
+                  setError("");
+                  setView("manage");
+                }}
+                disabled={busy}
+              >
+                Forgot your current password?
+              </button>
             </div>
             <NewPasswordFields
               idPrefix="password"
@@ -294,14 +314,14 @@ export function PasswordDialog({ mode, supabase, userId, email, onClose, onChang
                   <p className={styles.sentTitle}>Check your inbox</p>
                   <p>
                     We sent a secure link to <strong>{email}</strong>. Open it on this device to{" "}
-                    {mode === "set" ? "create your GiftPerch password" : "choose a new password"}. The
+                    {view === "set" ? "create your GiftPerch password" : "choose a new password"}. The
                     link expires after a short time and works once.
                   </p>
                 </div>
               </div>
             ) : (
               <p id="password-dialog-description" className={styles.dialogIntro}>
-                {mode === "set" ? (
+                {view === "set" ? (
                   <>
                     To keep your account secure, we&apos;ll email a one-time link to{" "}
                     <strong>{email}</strong>. Open it to create a password, so you can also sign in
