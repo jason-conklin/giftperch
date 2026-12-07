@@ -8,12 +8,17 @@ import { useAvatarCleanup } from "@/lib/hooks/useAvatarCleanup";
 import {
   avatarExtension,
   avatarFileError,
-  releaseAvatarObject,
 } from "@/lib/avatarStorage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Ban, Camera, Check, Heart, Plus, Tag, UserRound } from "lucide-react";
 import { APP_GOLD_ACTION } from "@/components/ui/appActionStyles";
 import { GiftProfileSharingCard } from "@/components/settings/GiftProfileSharingCard";
+import { AccountInformation } from "@/components/settings/AccountInformation";
+import {
+  GiftProfileEmpty,
+  GiftProfileSummary,
+  giftProfileRevealClass,
+} from "@/components/settings/GiftProfileSummary";
 import {
   RECIPIENT_AVATARS,
   SUGGESTED_RECIPIENT_INTERESTS,
@@ -28,12 +33,6 @@ import {
   splitRecipientRecommendationPreferences,
 } from "@/lib/recipientRecommendationContext";
 import { getRecipientInitials } from "@/lib/recipientAvatar";
-
-type Profile = {
-  display_name: string | null;
-  bio: string | null;
-  avatar_url: string | null;
-};
 
 type UserSettings = {
   send_weekly_digest: boolean;
@@ -96,10 +95,30 @@ const emptySelfProfileForm: SelfProfileFormState = {
   avoidances: "",
 };
 
+const SELF_PREFERENCES_LOAD_ERROR =
+  "Your preferences could not be loaded. Refresh before making changes.";
+
+/** The editor's form state for a saved profile (or the empty form without one). */
+function selfFormFrom(
+  profile: SelfProfile | null,
+  rows: ReadonlyArray<SelfInterestRow>,
+): SelfProfileFormState {
+  if (!profile) return emptySelfProfileForm;
+  const preferences = splitRecipientRecommendationPreferences([...rows]);
+  return {
+    name: profile.name ?? "",
+    notes: profile.notes ?? "",
+    birthday: profile.birthday ?? "",
+    avatarUrl: profile.avatar_url ?? "",
+    avatarIcon: (profile.avatar_icon as RecipientAvatarIcon | null) ?? "",
+    interests: preferences.positive.map((entry) => entry.label),
+    avoidances: preferences.avoidances.join(", "),
+  };
+}
+
 const SELF_PROFILE_COLUMNS =
   "id, name, notes, birthday, avatar_url, avatar_icon, self_slug, self_share_enabled";
 
-const USER_AVATAR_BUCKET = "avatars";
 const RECIPIENT_AVATAR_BUCKET = "recipient-avatars";
 
 export function SettingsPanel() {
@@ -113,20 +132,11 @@ export function SettingsPanel() {
     return email ? allowedEmails.includes(email) : false;
   }, [user?.email]);
 
-  const [profile, setProfile] = useState<Profile>({
-    display_name: "",
-    bio: "",
-    avatar_url: "",
-  });
   const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [loading, setLoading] = useState(true);
-  const [savingProfile, setSavingProfile] = useState(false);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [feedback, setFeedback] = useState("");
-  const [profileFeedback, setProfileFeedback] = useState("");
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const selfAvatarInputRef = useRef<HTMLInputElement | null>(null);
-  const [avatarUploading, setAvatarUploading] = useState(false);
   const [selfProfile, setSelfProfile] = useState<SelfProfile | null>(null);
   const [selfProfileForm, setSelfProfileForm] = useState<SelfProfileFormState>(
     emptySelfProfileForm
@@ -134,6 +144,8 @@ export function SettingsPanel() {
   const [selfInterests, setSelfInterests] = useState<SelfInterestRow[]>([]);
   const [customSelfInterest, setCustomSelfInterest] = useState("");
   const [selfFormOpen, setSelfFormOpen] = useState(false);
+  const selfSummaryButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focusSelfSummaryRef = useRef(false);
   const [selfSaving, setSelfSaving] = useState(false);
   const [selfAvatarUploading, setSelfAvatarUploading] = useState(false);
   const [selfFeedback, setSelfFeedback] = useState("");
@@ -148,22 +160,21 @@ export function SettingsPanel() {
     }
   }, []);
 
+  // After saving or cancelling, keep keyboard focus on the summary's button.
+  useEffect(() => {
+    if (!selfFormOpen && focusSelfSummaryRef.current) {
+      focusSelfSummaryRef.current = false;
+      selfSummaryButtonRef.current?.focus();
+    }
+  }, [selfFormOpen]);
+
   useEffect(() => {
     if (status !== "authenticated" || !user?.id) return;
     let isMounted = true;
 
     const loadData = async () => {
       setLoading(true);
-      const [
-        { data: profileData },
-        { data: settingsData },
-        { data: selfData },
-      ] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("display_name, bio, avatar_url")
-          .eq("id", user.id)
-          .maybeSingle(),
+      const [{ data: settingsData }, { data: selfData }] = await Promise.all([
         supabase
           .from("user_settings")
           .select(
@@ -187,14 +198,6 @@ export function SettingsPanel() {
         : { data: [], error: null };
 
       if (!isMounted) return;
-
-      if (profileData) {
-        setProfile({
-          display_name: profileData.display_name,
-          bio: profileData.bio,
-          avatar_url: profileData.avatar_url ?? "",
-        });
-      }
 
       if (settingsData) {
         setSettings({
@@ -221,21 +224,13 @@ export function SettingsPanel() {
           self_share_enabled: selfData.self_share_enabled === true,
         };
         const preferenceRows = (selfInterestRows.data ?? []) as SelfInterestRow[];
-        const preferences = splitRecipientRecommendationPreferences(preferenceRows);
         setSelfProfile(normalized);
-        setSelfProfileForm({
-          name: normalized.name ?? "",
-          notes: normalized.notes ?? "",
-          birthday: normalized.birthday ?? "",
-          avatarUrl: normalized.avatar_url ?? "",
-          avatarIcon: (normalized.avatar_icon as RecipientAvatarIcon | null) ?? "",
-          interests: preferences.positive.map((entry) => entry.label),
-          avoidances: preferences.avoidances.join(", "),
-        });
+        setSelfProfileForm(selfFormFrom(normalized, preferenceRows));
         setSelfInterests(preferenceRows);
-        setSelfFormOpen(true);
+        // The editor starts closed: Settings opens on the compact summary.
+        setSelfFormOpen(false);
         if (selfInterestRows.error) {
-          setSelfFeedback("Your preferences could not be loaded. Refresh before making changes.");
+          setSelfFeedback(SELF_PREFERENCES_LOAD_ERROR);
         }
       } else {
         setSelfProfile(null);
@@ -252,102 +247,6 @@ export function SettingsPanel() {
       isMounted = false;
     };
   }, [status, supabase, user?.id, isAffiliateAllowed]);
-
-  const handleAvatarUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    if (!file || !user?.id) return;
-    const fileError = avatarFileError(file);
-    if (fileError) {
-      setFeedback(fileError);
-      if (event.target) event.target.value = "";
-      return;
-    }
-    setAvatarUploading(true);
-    setFeedback("");
-    const previousAvatarUrl = profile.avatar_url;
-
-    try {
-      const path = `user-${user.id}-${Date.now()}.${avatarExtension(file)}`;
-      const { error } = await supabase.storage
-        .from(USER_AVATAR_BUCKET)
-        .upload(path, file, {
-          upsert: true,
-          contentType: file.type,
-        });
-      if (error) throw error;
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from(USER_AVATAR_BUCKET).getPublicUrl(path);
-      const { error: saveError } = await supabase
-        .from("profiles")
-        .upsert({ id: user.id, avatar_url: publicUrl }, { onConflict: "id" });
-      if (saveError) {
-        void supabase.storage.from(USER_AVATAR_BUCKET).remove([path]);
-        throw saveError;
-      }
-      setProfile((prev) => ({ ...prev, avatar_url: publicUrl }));
-      void releaseAvatarObject(supabase, user.id, previousAvatarUrl);
-      setFeedback("Avatar updated");
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Unable to upload avatar.";
-      setFeedback(message);
-    } finally {
-      setAvatarUploading(false);
-      if (event.target) event.target.value = "";
-    }
-  };
-
-  const handleAvatarRemove = async () => {
-    if (!user?.id) return;
-    setAvatarUploading(true);
-    setFeedback("");
-    const previousAvatarUrl = profile.avatar_url;
-    try {
-      const { error: removeError } = await supabase
-        .from("profiles")
-        .upsert({ id: user.id, avatar_url: null }, { onConflict: "id" });
-      if (removeError) throw removeError;
-      setProfile((prev) => ({ ...prev, avatar_url: "" }));
-      void releaseAvatarObject(supabase, user.id, previousAvatarUrl);
-      setFeedback("Avatar removed");
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Unable to remove avatar.";
-      setFeedback(message);
-    } finally {
-      setAvatarUploading(false);
-    }
-  };
-
-  const handleProfileSave = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!user?.id) return;
-    setSavingProfile(true);
-    setFeedback("");
-    setProfileFeedback("");
-
-    const { error } = await supabase.from("profiles").upsert(
-      {
-        id: user.id,
-        display_name: profile.display_name?.trim() || null,
-        bio: profile.bio?.trim() || null,
-        avatar_url: profile.avatar_url || null,
-      },
-      { onConflict: "id" }
-    );
-
-    if (error) {
-      setProfileFeedback(error.message);
-      setFeedback(error.message);
-    } else {
-      setProfileFeedback("Profile updated");
-    }
-
-    setSavingProfile(false);
-  };
 
   const handlePreferencesSave = async () => {
     if (!user?.id) return;
@@ -546,22 +445,14 @@ export function SettingsPanel() {
         .eq("recipient_id", next.id);
       if (preferenceError) throw preferenceError;
 
-      const preferences = splitRecipientRecommendationPreferences(
-        (refreshedPreferences ?? []) as SelfInterestRow[],
-      );
+      const savedRows = (refreshedPreferences ?? []) as SelfInterestRow[];
       setSelfProfile(next);
-      setSelfInterests((refreshedPreferences ?? []) as SelfInterestRow[]);
-      setSelfProfileForm((current) => ({
-        ...current,
-        name: next.name,
-        notes: next.notes ?? "",
-        birthday: next.birthday ?? "",
-        avatarUrl: next.avatar_url ?? "",
-        avatarIcon: (next.avatar_icon as RecipientAvatarIcon | null) ?? "",
-        interests: preferences.positive.map((entry) => entry.label),
-        avoidances: preferences.avoidances.join(", "),
-      }));
-      setSelfFormOpen(true);
+      setSelfInterests(savedRows);
+      setSelfProfileForm(selfFormFrom(next, savedRows));
+      setCustomSelfInterest("");
+      // Saved: collapse to the refreshed summary and return focus to its button.
+      setSelfFormOpen(false);
+      focusSelfSummaryRef.current = true;
       setSelfFeedback(selfProfile ? "Profile updated." : "Profile created.");
     } catch (err) {
       const message =
@@ -570,6 +461,34 @@ export function SettingsPanel() {
     } finally {
       setSelfSaving(false);
     }
+  };
+
+  // What the summary shows and what the editor resets to: the saved profile.
+  const savedSelfForm = useMemo(
+    () => selfFormFrom(selfProfile, selfInterests),
+    [selfProfile, selfInterests],
+  );
+  const selfFormDirty =
+    selfFormOpen &&
+    (JSON.stringify(selfProfileForm) !== JSON.stringify(savedSelfForm) ||
+      customSelfInterest.trim() !== "");
+
+  const openSelfEditor = () => {
+    // Always start from the latest saved profile.
+    setSelfProfileForm(savedSelfForm);
+    setCustomSelfInterest("");
+    if (selfFeedback !== SELF_PREFERENCES_LOAD_ERROR) setSelfFeedback("");
+    setSelfFormOpen(true);
+  };
+
+  const cancelSelfEditor = () => {
+    if (selfFormDirty && !window.confirm("Discard your unsaved profile changes?")) return;
+    setSelfProfileForm(savedSelfForm);
+    setCustomSelfInterest("");
+    setSelfFormOpen(false);
+    // Photos uploaded during this edit and never saved are removed.
+    selfAvatarCleanup.flush();
+    focusSelfSummaryRef.current = true;
   };
 
   const resolvedOrigin =
@@ -613,122 +532,7 @@ export function SettingsPanel() {
 
   return (
     <div className="space-y-6">
-      <section className="gp-card flex flex-col gap-5">
-        <header>
-          <p className="text-xs uppercase tracking-[0.2em] text-gp-evergreen/60">
-                Account Profile
-          </p>
-          <p className="mt-3 text-sm text-gp-evergreen/70">
-            Update account information and how PerchPal addresses you.
-          </p>
-        </header>
-        <form className="space-y-4" onSubmit={handleProfileSave}>
-          <div className="flex flex-col gap-3 rounded-2xl border border-gp-evergreen/15 bg-gp-cream/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-gp-evergreen/20 bg-white text-lg font-semibold text-gp-evergreen">
-                {profile.avatar_url ? (
-                  <Image
-                    src={profile.avatar_url}
-                    alt="Profile avatar"
-                    width={64}
-                    height={64}
-                    className="h-full w-full object-cover"
-                    unoptimized
-                  />
-                ) : (
-                  (profile.display_name || user?.email || "GP")
-                    .split(" ")
-                    .map((part) => part[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()
-                )}
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-gp-evergreen">
-                  Profile photo
-                </p>
-                <p className="text-xs text-gp-evergreen/60">
-                  Optional avatar used in the sidebar and sharing flows.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleAvatarUpload}
-              />
-              <button
-                type="button"
-                className="gp-secondary-button cursor-pointer"
-                onClick={() => avatarInputRef.current?.click()}
-                disabled={avatarUploading}
-              >
-                {avatarUploading ? "Uploading..." : "Upload avatar"}
-              </button>
-              {profile.avatar_url ? (
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-red-600 cursor-pointer"
-                  onClick={handleAvatarRemove}
-                >
-                  Remove
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <label className="flex flex-col gap-2 text-sm font-semibold text-gp-evergreen">
-            Display name
-            <input
-              className="gp-input"
-              value={profile.display_name ?? ""}
-              onChange={(event) =>
-                setProfile((prev) => ({ ...prev, display_name: event.target.value }))
-              }
-              placeholder="PerchPal member"
-            />
-          </label>
-
-          <label className="flex flex-col gap-2 text-sm font-semibold text-gp-evergreen">
-            Bio
-            <textarea
-              className="gp-input min-h-[100px] resize-none"
-              value={profile.bio ?? ""}
-              onChange={(event) =>
-                setProfile((prev) => ({ ...prev, bio: event.target.value }))
-              }
-              placeholder="Sharing thoughtful finds and favorite experiences."
-            />
-          </label>
-
-          <label className="flex flex-col gap-2 text-sm font-semibold text-gp-evergreen">
-            Contact email
-            <input
-              className="gp-input"
-              type="email"
-              value={user?.email ?? ""}
-              disabled
-            />
-          </label>
-
-        <button
-          type="submit"
-          className="gp-primary-button w-full sm:w-auto cursor-pointer disabled:cursor-not-allowed"
-          disabled={savingProfile}
-        >
-          {savingProfile ? "Saving..." : "Save profile"}
-        </button>
-        {profileFeedback ? (
-          <p className="text-sm font-semibold text-gp-evergreen/70">
-            {profileFeedback}
-          </p>
-        ) : null}
-        </form>
-      </section>
+      {user ? <AccountInformation supabase={supabase} user={user} /> : null}
 
       <section id="gift-profile" className="gp-card scroll-mt-24 space-y-5">
         <header className="max-w-3xl">
@@ -738,12 +542,21 @@ export function SettingsPanel() {
         </header>
 
         {!selfFormOpen ? (
-          <div className="rounded-xl border border-dashed border-gp-evergreen/30 bg-gp-cream/60 p-5 text-sm text-gp-evergreen/80">
-            <p>Add the interests, helpful details, and things you would rather avoid so people can give with more confidence.</p>
-            <button type="button" className={`${APP_GOLD_ACTION} mt-4`} onClick={() => setSelfFormOpen(true)}>Set up my gift profile</button>
-          </div>
+          selfProfile ? (
+            <GiftProfileSummary
+              ref={selfSummaryButtonRef}
+              name={selfProfile.name}
+              birthday={selfProfile.birthday}
+              avatarUrl={selfProfile.avatar_url}
+              avatarIcon={selfProfile.avatar_icon}
+              interests={savedSelfForm.interests}
+              onEdit={openSelfEditor}
+            />
+          ) : (
+            <GiftProfileEmpty ref={selfSummaryButtonRef} onCreate={openSelfEditor} />
+          )
         ) : (
-          <form className="space-y-4" onSubmit={handleSelfProfileSave}>
+          <form className={`space-y-4 ${giftProfileRevealClass}`} onSubmit={handleSelfProfileSave} aria-label={selfProfile ? "Edit your gift profile" : "Create your gift profile"}>
             <div className={styles.columns}>
               <div className={styles.column}>
                 <section className={styles.section}>
@@ -781,23 +594,25 @@ export function SettingsPanel() {
             </div>
             <div className="flex flex-wrap gap-3 border-t border-gp-evergreen/10 pt-4">
               <button type="submit" className={APP_GOLD_ACTION} disabled={selfSaving}>{selfSaving ? "Saving..." : selfProfile ? "Update profile" : "Create profile"}</button>
-              <button type="button" className="gp-secondary-button cursor-pointer" onClick={() => setSelfFormOpen(false)}>{selfProfile ? "Hide form" : "Skip for now"}</button>
+              <button type="button" className="gp-secondary-button cursor-pointer" onClick={cancelSelfEditor} disabled={selfSaving}>Cancel</button>
             </div>
-            {selfProfile ? (
-              <GiftProfileSharingCard
-                share={{
-                  self_slug: selfProfile.self_slug,
-                  self_share_enabled: selfProfile.self_share_enabled,
-                }}
-                shareOrigin={resolvedOrigin}
-                onShareChange={(next) =>
-                  setSelfProfile((current) => (current ? { ...current, ...next } : current))
-                }
-              />
-            ) : null}
           </form>
         )}
         {selfFeedback ? <p role="status" className="rounded-lg bg-gp-cream/80 px-4 py-2 text-sm text-gp-evergreen/80">{selfFeedback}</p> : null}
+        {selfProfile ? (
+          // Sharing works on the saved profile, so it stays available whether
+          // or not the editor is open.
+          <GiftProfileSharingCard
+            share={{
+              self_slug: selfProfile.self_slug,
+              self_share_enabled: selfProfile.self_share_enabled,
+            }}
+            shareOrigin={resolvedOrigin}
+            onShareChange={(next) =>
+              setSelfProfile((current) => (current ? { ...current, ...next } : current))
+            }
+          />
+        ) : null}
       </section>
 
       <section className="gp-card flex flex-col gap-4">

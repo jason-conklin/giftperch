@@ -21,6 +21,10 @@ export const RATE_LIMITS = {
   importIp: { scope: "gift-profile-import:ip", limit: 60, windowSeconds: 60 },
   /** Import attempts, per signed-in user. */
   importUser: { scope: "gift-profile-import:user", limit: 10, windowSeconds: 600 },
+  /** Password reset / set-password emails, per client address. */
+  passwordResetIp: { scope: "password-reset:ip", limit: 10, windowSeconds: 900 },
+  /** Password reset / set-password emails, per email address (hashed). */
+  passwordResetEmail: { scope: "password-reset:email", limit: 3, windowSeconds: 900 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitResult = { allowed: boolean; retryAfter: number };

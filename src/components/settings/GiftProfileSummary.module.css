@@ -1,0 +1,145 @@
+/* Compact gift profile summary shown in Settings while the editor is closed. */
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  border: 1px solid rgb(15 61 62 / 0.12);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.9);
+  padding: 14px 16px;
+}
+
+.avatar {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #f3efe3;
+  color: #4b6967;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgb(15 61 62 / 0.12);
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar img.preset {
+  object-fit: contain;
+  padding: 5px;
+}
+
+.identity {
+  min-width: 0;
+  flex: 1 1 170px;
+}
+
+.name {
+  overflow: hidden;
+  color: #173f3f;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  margin-top: 2px;
+  color: rgb(15 61 62 / 0.68);
+  font-size: 13px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chip,
+.more {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.chip {
+  border: 1px solid #e3c983;
+  background: #fbf1d6;
+  color: #173f3f;
+}
+
+.more {
+  border: 1px solid rgb(15 61 62 / 0.12);
+  background: #f6f3ea;
+  color: rgb(15 61 62 / 0.7);
+}
+
+.edit {
+  flex-shrink: 0;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.edit svg {
+  width: 15px;
+  height: 15px;
+}
+
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  border: 1px dashed rgb(15 61 62 / 0.28);
+  border-radius: 14px;
+  background: rgb(246 241 228 / 0.6);
+  padding: 14px 16px;
+  color: rgb(15 61 62 / 0.8);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.empty p {
+  max-width: 36rem;
+  flex: 1 1 260px;
+}
+
+/* The editor eases in when opened; motion only when the user allows it. */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal {
+    animation: reveal 220ms ease-out;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .edit {
+    width: 100%;
+  }
+}

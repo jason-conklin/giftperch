@@ -1,0 +1,12 @@
+{
+  "confirmation": "Welcome to GiftPerch! Confirm your email",
+  "recovery": "Set or reset your GiftPerch password",
+  "magic_link": "Your GiftPerch sign-in link",
+  "email_change": "Confirm your GiftPerch email change",
+  "reauthentication": "Your GiftPerch verification code",
+  "invite": "You're invited to join GiftPerch",
+  "password_changed_notification": "Your GiftPerch password was changed",
+  "email_changed_notification": "Your GiftPerch email address was changed",
+  "identity_linked_notification": "A new sign-in method was added to your GiftPerch account",
+  "identity_unlinked_notification": "A sign-in method was removed from your GiftPerch account"
+}

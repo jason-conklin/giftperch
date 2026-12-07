@@ -9,6 +9,7 @@ import { PerchPalLoader } from "@/components/perchpal/PerchPalLoader";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
+import { authFormErrorMessage } from "@/lib/authFormError";
 
 function SignupContent() {
   const router = useRouter();
@@ -38,10 +39,11 @@ function SignupContent() {
 
     try {
       // Email confirmation links bring people back through the login page,
-      // which then continues to the sanitized return path.
+      // which continues to the sanitized return path, or the dashboard. Without
+      // this, Supabase falls back to the Site URL (the marketing home page).
       const emailRedirectTo =
-        typeof window !== "undefined" && hasReturnPath
-          ? `${window.location.origin}${buildAuthHref("login", redirectTarget)}`
+        typeof window !== "undefined"
+          ? `${window.location.origin}${buildAuthHref("login", hasReturnPath ? redirectTarget : null)}`
           : undefined;
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -83,9 +85,7 @@ function SignupContent() {
         );
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Something went wrong.";
-      setError(message);
+      setError(authFormErrorMessage(err));
     } finally {
       setIsLoading(false);
     }

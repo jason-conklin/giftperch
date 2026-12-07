@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./app.css";
 import Link from "next/link";
 import { SupabaseProvider } from "@/components/providers/SupabaseProvider";
+import { AuthLinkLanding } from "@/components/auth/AuthLinkLanding";
 
 const title = "GiftPerch";
 const description =
@@ -48,6 +49,7 @@ export default function RootLayout({
       </head>
       <body className="bg-gp-cream text-gp-evergreen font-sans antialiased">
         <SupabaseProvider>
+          <AuthLinkLanding />
           <a href="#gp-main-content" className="gp-skip-link">
             Skip to main content
           </a>

@@ -4,11 +4,13 @@ import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
-import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
+import { getInitialAuthRedirect, getSupabaseBrowserClient } from "@/lib/supabaseClient";
+import { authLinkErrorMessage, destinationAfterAuthLink } from "@/lib/authRedirect";
 import { PerchPalLoader } from "@/components/perchpal/PerchPalLoader";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
+import { authFormErrorMessage } from "@/lib/authFormError";
 
 type AuthMode = "password" | "magic";
 
@@ -20,18 +22,25 @@ function LoginContent() {
   const redirectTarget = safeInternalPath(searchParams?.get("redirect"));
   const hasReturnPath = redirectTarget !== "/dashboard";
 
+  // Email links (signup confirmation, magic link) and Google sign-in return here.
+  // What the link carried was captured before supabase-js tidied the URL.
+  const arrival = useMemo(() => getInitialAuthRedirect(), []);
+
   const [mode, setMode] = useState<AuthMode>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => authLinkErrorMessage(arrival.errorCode) ?? "");
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace(redirectTarget);
+      // A recovery session goes to the reset page, never straight to the app.
+      router.replace(
+        arrival.hasSession ? destinationAfterAuthLink(arrival.type, redirectTarget) : redirectTarget,
+      );
     }
-  }, [redirectTarget, router, status]);
+  }, [arrival, redirectTarget, router, status]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -68,9 +77,7 @@ function LoginContent() {
         );
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Something went wrong.";
-      setError(message);
+      setError(authFormErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -123,6 +130,7 @@ function LoginContent() {
             id="email"
             name="email"
             type="email"
+            autoComplete="email"
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -132,15 +140,28 @@ function LoginContent() {
 
         {mode === "password" && (
           <div className="space-y-2">
-            <label
-              htmlFor="password"
-              className="text-sm font-medium text-gp-evergreen"
-            >
-              Password
-            </label>
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="password"
+                className="text-sm font-medium text-gp-evergreen"
+              >
+                Password
+              </label>
+              <Link
+                href={
+                  hasReturnPath
+                    ? `/auth/forgot-password?redirect=${encodeURIComponent(redirectTarget)}`
+                    : "/auth/forgot-password"
+                }
+                className="text-sm font-semibold text-gp-evergreen/80 underline-offset-4 hover:text-gp-evergreen hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <PasswordInput
               id="password"
               name="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}

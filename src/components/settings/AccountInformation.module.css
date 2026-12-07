@@ -1,0 +1,405 @@
+/* Settings > Account information, the password dialog, and the reset password page. */
+
+.rows {
+  overflow: hidden;
+  border: 1px solid rgb(15 61 62 / 0.12);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.9);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 14px 16px;
+}
+
+.row + .row {
+  border-top: 1px solid rgb(15 61 62 / 0.09);
+}
+
+.icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid rgb(15 61 62 / 0.1);
+  border-radius: 10px;
+  background: #f6f1e4;
+  color: #0f5150;
+}
+
+.icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.rowText {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.rowLabel {
+  color: #173f3f;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.rowValue,
+.rowMuted,
+.mask {
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+}
+
+.rowValue {
+  color: #173f3f;
+  white-space: nowrap;
+}
+
+.rowMuted {
+  color: rgb(15 61 62 / 0.68);
+}
+
+.mask {
+  color: #173f3f;
+  font-size: 15px;
+  letter-spacing: 0.16em;
+}
+
+.rowAction {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.badge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.badgeOk {
+  border: 1px solid rgb(17 112 104 / 0.28);
+  background: #e6f3ef;
+  color: #0d5d57;
+}
+
+.badgeWarn {
+  border: 1px solid #e3c983;
+  background: #fbf1d6;
+  color: #7a5513;
+}
+
+.action {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid rgb(15 61 62 / 0.22);
+  border-radius: 999px;
+  background: white;
+  padding: 6px 14px;
+  color: #0f3d3e;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.action:hover {
+  border-color: rgb(15 61 62 / 0.4);
+  background: #f8f3e4;
+}
+
+.action:focus-visible {
+  outline: 2px solid #d8a628;
+  outline-offset: 2px;
+}
+
+.action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.action svg {
+  width: 15px;
+  height: 15px;
+  color: #9a6f18;
+}
+
+/* Below this width the action drops under the text, aligned with it. */
+@media (max-width: 520px) {
+  .rowAction {
+    width: 100%;
+    margin-left: 0;
+    padding-left: 52px;
+    justify-content: flex-start;
+  }
+
+  .action {
+    width: 100%;
+    min-height: 40px;
+  }
+}
+
+/* Dialog */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(5 30 31 / 0.58);
+  backdrop-filter: blur(5px);
+}
+
+.dialog {
+  display: flex;
+  width: min(480px, 100%);
+  max-height: min(92vh, 760px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 18px;
+  background: var(--color-gp-app-ivory);
+  box-shadow: 0 28px 80px rgb(4 31 32 / 0.34);
+}
+
+.dialogHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  color: white;
+  background: linear-gradient(135deg, #0f5150, #073839);
+}
+
+.dialogHeader p {
+  color: #f3d98f;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.dialogHeader h2 {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.dialogHeader button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.dialogHeader button:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.dialogHeader button:focus-visible {
+  outline: 2px solid #f3d98f;
+  outline-offset: 3px;
+}
+
+.dialogHeader button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.dialogHeader svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.dialogIntro {
+  color: rgb(15 61 62 / 0.78);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > label {
+  color: #173f3f;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fieldHint {
+  color: #9b3b1e;
+  font-size: 12px;
+}
+
+.strength {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.meter {
+  display: grid;
+  width: 120px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.meter span {
+  height: 5px;
+  border-radius: 999px;
+  background: rgb(15 61 62 / 0.12);
+  transition: background 0.16s ease;
+}
+
+.meter[data-score="1"] span:nth-child(-n + 1) {
+  background: #c2552d;
+}
+
+.meter[data-score="2"] span:nth-child(-n + 2) {
+  background: #d9a128;
+}
+
+.meter[data-score="3"] span:nth-child(-n + 3) {
+  background: #2d8a7d;
+}
+
+.meter[data-score="4"] span {
+  background: #0f6b5f;
+}
+
+.strengthLabel {
+  color: rgb(15 61 62 / 0.72);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.requirements li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgb(15 61 62 / 0.62);
+  font-size: 12px;
+}
+
+.requirements li[data-met="true"] {
+  color: #0d5d57;
+}
+
+.requirements svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.error {
+  border-radius: 10px;
+  background: #fdecea;
+  padding: 8px 12px;
+  color: #9b2c1e;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.dialogActions > button {
+  min-height: 44px;
+  padding-inline: 16px;
+  font-size: 14px;
+}
+
+.dialogActions svg {
+  width: 15px;
+  height: 15px;
+}
+
+.sent {
+  display: flex;
+  gap: 12px;
+  border: 1px solid rgb(17 112 104 / 0.22);
+  border-radius: 12px;
+  background: #eef7f3;
+  padding: 14px;
+  color: rgb(15 61 62 / 0.85);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.sent > svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #0d5d57;
+}
+
+.sentTitle {
+  color: #173f3f;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .dialogActions > button {
+    flex: 1 1 100%;
+  }
+}

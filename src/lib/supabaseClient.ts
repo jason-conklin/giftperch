@@ -1,7 +1,21 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { NO_AUTH_REDIRECT, parseAuthRedirect, type AuthRedirectInfo } from "@/lib/authRedirect";
+
 let browserClient: SupabaseClient | null = null;
+let initialAuthRedirect: AuthRedirectInfo | null = null;
+
+/**
+ * What an email link or OAuth callback put in the URL when this page loaded
+ * (link type, error code; never tokens). Captured before supabase-js reads and
+ * clears the fragment, so it stays available after the URL is tidied.
+ */
+export function getInitialAuthRedirect(): AuthRedirectInfo {
+  if (typeof window === "undefined") return NO_AUTH_REDIRECT;
+  initialAuthRedirect ??= parseAuthRedirect(window.location.href);
+  return initialAuthRedirect;
+}
 
 /**
  * Creates (or reuses) a client-side Supabase instance that is safe to use in the browser.
@@ -9,6 +23,8 @@ let browserClient: SupabaseClient | null = null;
  */
 export function getSupabaseBrowserClient(): SupabaseClient {
   if (browserClient) return browserClient;
+  // Read the link details first: creating the client starts consuming the URL.
+  getInitialAuthRedirect();
 
   // Fallbacks ensure we never crash the client bundle if env injection is missing at runtime.
   const supabaseUrl =

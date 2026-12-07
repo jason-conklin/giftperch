@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { buildAuthHref, safeInternalPath } from "@/lib/safeRedirect";
+import { authFormErrorMessage } from "@/lib/authFormError";
 
 export function GoogleSignInButton({
   redirectPath,
@@ -31,9 +32,7 @@ export function GoogleSignInButton({
       });
       if (error) throw error;
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Unable to connect with Google.";
-      setError(message);
+      setError(authFormErrorMessage(err));
       setIsSigningIn(false);
     }
   };

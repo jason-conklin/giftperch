@@ -4,6 +4,11 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
+import {
+  accountAvatarUrl,
+  accountDisplayName,
+  accountInitials as initialsFor,
+} from "@/lib/accountIdentity";
 
 const SIDEBAR_STORAGE_KEY = "gp_app_sidebar_collapsed";
 
@@ -18,14 +23,6 @@ type AppLayoutProps = {
   children: ReactNode;
   endRail?: AppEndRail;
 };
-
-const initialsFromText = (value: string) =>
-  value
-    .split(" ")
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
 
 export function AppLayout({ children, endRail = "none" }: AppLayoutProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -117,9 +114,14 @@ export function AppLayout({ children, endRail = "none" }: AppLayoutProps) {
     };
   }, [supabase, user?.id]);
 
-  const accountInitials = initialsFromText(
-    profileSummary.display_name || user?.email || "GP",
-  );
+  // Saved profile values first, then the sign-in provider's name and photo
+  // (e.g. Google), then the email and initials.
+  const displayName = accountDisplayName(profileSummary, user);
+  const sidebarProfile = {
+    display_name: displayName,
+    avatar_url: accountAvatarUrl(profileSummary, user),
+  };
+  const accountInitials = initialsFor(displayName, user?.email);
 
   return (
     <div
@@ -130,7 +132,7 @@ export function AppLayout({ children, endRail = "none" }: AppLayoutProps) {
       <AppSidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileNavOpen}
-        profile={profileSummary}
+        profile={sidebarProfile}
         accountInitials={accountInitials}
         userEmail={user?.email}
         onCollapsedChange={handleSidebarCollapsedChange}

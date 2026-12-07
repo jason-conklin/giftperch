@@ -16,7 +16,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 type ProfileSummary = {
   display_name: string | null;
@@ -67,18 +67,24 @@ function ProfileAvatar({
   size?: "sm" | "md";
 }) {
   const dimensions = size === "sm" ? "h-10 w-10" : "h-11 w-11";
+  // A photo that fails to load (deleted file, expired provider URL) shows the
+  // initials instead of a broken image.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showPhoto = Boolean(profile.avatar_url) && failedSrc !== profile.avatar_url;
 
   return (
     <span
       className={`flex ${dimensions} shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/25 bg-gp-app-ivory text-sm font-semibold text-gp-app-evergreen`}
     >
-      {profile.avatar_url ? (
+      {showPhoto && profile.avatar_url ? (
         <Image
           src={profile.avatar_url}
           alt="Account avatar"
           width={44}
           height={44}
           className="h-full w-full object-cover"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedSrc(profile.avatar_url)}
           unoptimized
         />
       ) : (
