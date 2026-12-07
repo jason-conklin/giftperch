@@ -1,0 +1,235 @@
+/* Settings > Notifications. Shares the row language of AccountInformation.module.css. */
+
+.option {
+  display: flex;
+  gap: 14px;
+  padding: 16px;
+}
+
+.option + .option {
+  border-top: 1px solid rgb(15 61 62 / 0.09);
+}
+
+.optionBody {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.optionHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.optionTitle {
+  color: #173f3f;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.optionText {
+  margin-top: 2px;
+  color: rgb(15 61 62 / 0.68);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.adminTag {
+  display: inline-block;
+  margin-left: 6px;
+  border: 1px solid #e3c983;
+  border-radius: 999px;
+  background: #fbf1d6;
+  padding: 1px 8px;
+  color: #7a5513;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+
+/* Switch: a real checkbox (keyboard, screen readers, forms) drawn as a toggle. */
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  margin-top: 1px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.switch input:disabled {
+  cursor: not-allowed;
+}
+
+.track {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(15 61 62 / 0.28);
+  border-radius: 999px;
+  background: #ece6d6;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: white;
+  box-shadow: 0 1px 2px rgb(15 61 62 / 0.3);
+  content: "";
+  transition: transform 160ms ease;
+}
+
+.switch input:checked + .track {
+  border-color: #0f3d3e;
+  background: #0f3d3e;
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(18px);
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid #d9c189;
+  outline-offset: 2px;
+}
+
+.switch input:disabled + .track {
+  opacity: 0.55;
+}
+
+.leadTime {
+  margin-top: 12px;
+  border: 0;
+  padding: 0;
+}
+
+.leadTime legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: #173f3f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segment {
+  position: relative;
+  display: inline-flex;
+}
+
+.segment input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.segment span {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  border: 1px solid rgb(15 61 62 / 0.2);
+  border-radius: 999px;
+  background: white;
+  padding: 0 14px;
+  color: #173f3f;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.segment input:checked + span {
+  border-color: #0f3d3e;
+  background: #0f3d3e;
+  color: #fbf8ee;
+}
+
+.segment input:focus-visible + span {
+  outline: 2px solid #d9c189;
+  outline-offset: 2px;
+}
+
+.segment input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.hint {
+  margin-top: 6px;
+  color: rgb(15 61 62 / 0.6);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.note {
+  display: flex;
+  gap: 8px;
+  color: rgb(15 61 62 / 0.68);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.note svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.status {
+  color: rgb(15 61 62 / 0.75);
+  font-size: 13px;
+}
+
+.error {
+  color: #9b2c2c;
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .option {
+    padding: 14px;
+  }
+
+  .footer > button {
+    width: 100%;
+  }
+
+  .segment span {
+    padding: 0 12px;
+  }
+}
