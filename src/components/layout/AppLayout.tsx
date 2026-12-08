@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppSidebar } from "@/components/layout/AppSidebar";
+import { TimezoneSync } from "@/components/settings/TimezoneSync";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import {
@@ -129,6 +130,7 @@ export function AppLayout({ children, endRail = "none" }: AppLayoutProps) {
       data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
       data-end-rail={endRail}
     >
+      <TimezoneSync userId={user?.id} />
       <AppSidebar
         collapsed={sidebarCollapsed}
         mobileOpen={mobileNavOpen}

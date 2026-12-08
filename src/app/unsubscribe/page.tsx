@@ -61,11 +61,10 @@ export default async function UnsubscribePage({
       </div>
       <form method="post" action="/api/notifications/unsubscribe" className="space-y-3">
         <input type="hidden" name="token" value={token ?? ""} />
+        {/* Occasion reminders are the only optional email, so one button is enough. The API still
+            accepts scope "all" (older pages), which also clears the retired digest flags. */}
         <button type="submit" name="scope" value="kind" className="gp-btn gp-btn--primary gp-btn--md w-full">
           Unsubscribe from {name}
-        </button>
-        <button type="submit" name="scope" value="all" className="gp-btn gp-btn--secondary gp-btn--md w-full">
-          Turn off all optional GiftPerch emails
         </button>
       </form>
       <p className="text-center text-xs text-gp-evergreen/70">

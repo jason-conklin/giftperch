@@ -36,20 +36,6 @@
   line-height: 1.5;
 }
 
-.adminTag {
-  display: inline-block;
-  margin-left: 6px;
-  border: 1px solid #e3c983;
-  border-radius: 999px;
-  background: #fbf1d6;
-  padding: 1px 8px;
-  color: #7a5513;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  vertical-align: 1px;
-}
-
 /* Switch: a real checkbox (keyboard, screen readers, forms) drawn as a toggle. */
 .switch {
   position: relative;
@@ -179,6 +165,57 @@
 .segment input:disabled + span {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+.timezone {
+  margin-top: 14px;
+}
+
+.timezoneLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #173f3f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.timezoneLabel svg {
+  width: 14px;
+  height: 14px;
+  color: rgb(15 61 62 / 0.6);
+}
+
+.timezoneSelect {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  min-height: 36px;
+  border: 1px solid rgb(15 61 62 / 0.2);
+  border-radius: 12px;
+  background: white;
+  padding: 0 12px;
+  color: #173f3f;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.timezoneSelect:focus-visible {
+  outline: 2px solid #d9c189;
+  outline-offset: 2px;
+}
+
+.timezoneSelect:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.warning {
+  margin-top: 6px;
+  color: #8a5a12;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .hint {

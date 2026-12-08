@@ -81,8 +81,6 @@ export type QuotaState = {
 export type Controls = {
   sending_enabled: boolean;
   occasion_reminders_enabled: boolean;
-  weekly_digest_enabled: boolean;
-  affiliate_reports_enabled: boolean;
   daily_account_limit: number;
   daily_auth_reserve: number;
   daily_optional_cap: number;
@@ -108,6 +106,8 @@ export type EnqueueInput = {
 
 export type EnqueueResult = "queued" | "duplicate" | "not_opted_in";
 
+export type RescheduleOutcome = "rescheduled" | "not_claimed" | "already_attempted" | "invalid_window";
+
 export interface NotificationStore {
   createRun(mode: "dry_run" | "live"): Promise<string>;
   finishRun(
@@ -123,6 +123,8 @@ export interface NotificationStore {
   reserve(claim: Claim, usage: UsageObservation | null): Promise<Reservation>;
   recordResult(claim: Claim, attemptNumber: number, result: SendResult): Promise<void>;
   releaseClaim(claim: Claim, options: { skipReason?: string; errorCode?: string; delaySeconds?: number }): Promise<void>;
+  /** Moves a claimed, never-attempted delivery to a later time (same identity, still sent at most once). */
+  rescheduleClaim(claim: Claim, when: { scheduledFor: Date; expiresAt: Date; leadDays?: number }): Promise<RescheduleOutcome>;
   quotaState(usage: UsageObservation | null): Promise<QuotaState>;
   controls(): Promise<Controls | null>;
   dueSummary(kinds: NotificationKind[]): Promise<DueSummaryRow[]>;
@@ -254,6 +256,18 @@ export class SupabaseNotificationStore implements NotificationStore {
       p_delay_seconds: options.delaySeconds ?? null,
     });
     if (error) fail("releaseClaim", error);
+  }
+
+  async rescheduleClaim(claim: Claim, when: { scheduledFor: Date; expiresAt: Date; leadDays?: number }) {
+    const { data, error } = await this.db.rpc("notification_reschedule_claim", {
+      p_delivery_id: claim.deliveryId,
+      p_claim_token: claim.claimToken,
+      p_scheduled_for: when.scheduledFor.toISOString(),
+      p_expires_at: when.expiresAt.toISOString(),
+      p_lead_days: when.leadDays ?? null,
+    });
+    if (error) fail("rescheduleClaim", error);
+    return data as RescheduleOutcome;
   }
 
   async quotaState(usage: UsageObservation | null): Promise<QuotaState> {

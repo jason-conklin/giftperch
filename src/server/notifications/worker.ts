@@ -15,20 +15,35 @@
  */
 
 import type { NotificationKind, WorkerConfig } from "./config";
-import { liveSendingProblems } from "./config";
+import { isNotificationKind, liveSendingProblems } from "./config";
 import { KIND_LABELS, renderNotificationEmail, type NotificationEmailContent } from "./emailLayout";
 import { IDEMPOTENCY_PREFIX, type EmailPayload, type SendKeyCheck, type SendResult, type UsageReadResult } from "./resend";
 import type { Claim, NotificationStore, QuotaState, ReserveDecision, UsageObservation } from "./store";
 import { createUnsubscribeToken, oneClickUnsubscribeUrl, unsubscribePageUrl } from "./unsubscribeToken";
 
-export type Recipient = { email: string; emailConfirmed: boolean; isAdmin: boolean };
+export type Recipient = { email: string; emailConfirmed: boolean };
 
 export interface RecipientDirectory {
   lookup(userId: string): Promise<Recipient | null>;
 }
 
-/** Builds one email's content, or says why it shouldn't be sent (e.g. nothing to report). */
-export type Composer = (input: { claim: Claim }) => Promise<NotificationEmailContent | { skip: string }>;
+/**
+ * Builds one email's content immediately before it is sent, or says why not:
+ *   { skip }   it shouldn't be sent at all (e.g. the occasion was deleted): the delivery is closed.
+ *   { defer }  it isn't due yet after all (e.g. the person shortened their reminder lead time): the
+ *              delivery is moved to the new time, keeping its identity, so it is still sent at most once.
+ */
+export type ComposerResult =
+  | NotificationEmailContent
+  | { skip: string }
+  | { defer: { scheduledFor: Date; expiresAt: Date; leadDays?: number; reason: string } };
+export type Composer = (input: { claim: Claim }) => Promise<ComposerResult>;
+
+/**
+ * Queues the notifications of one kind that are due now. Runs at the start of a live run, only when
+ * the global and per-kind switches are on; with `write: false` (dry runs) it only counts.
+ */
+export type Producer = (options: { write: boolean }) => Promise<Record<string, number>>;
 
 /** Reads account-wide usage (GET /usage). Can't send. */
 export interface UsageReader {
@@ -93,6 +108,7 @@ export type LiveRunOptions = {
   usageReader: UsageReader;
   directory: RecipientDirectory;
   composers: Partial<Record<NotificationKind, Composer>>;
+  producers?: Partial<Record<NotificationKind, Producer>>;
   kinds: NotificationKind[];
   maxSends: number;
   pacingMs?: number;
@@ -103,7 +119,8 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
   const { config, store, sender, usageReader, directory, composers, log = () => {} } = options;
   const counts: Record<string, number> = {};
   const problems = liveSendingProblems(config, { liveRequested: options.liveRequested, nodeEnv: options.nodeEnv });
-  const kinds = options.kinds.filter((kind) => composers[kind]);
+  // Only supported kinds with a composer; anything else (e.g. a retired kind) refuses the whole run.
+  const kinds = options.kinds.filter((kind) => isNotificationKind(kind) && composers[kind]);
   if (problems.length > 0 || kinds.length === 0 || kinds.length !== options.kinds.length) {
     const reason = problems[0] ?? "no_composer_for_kind";
     log("refused", { reason });
@@ -131,6 +148,16 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
     const recovered = await store.recover();
     for (const [key, value] of Object.entries(recovered)) if (value) counts[`recovered_${key}`] = Number(value);
 
+    // Queue what is due now, but only for kinds that are switched on: switched-off kinds create
+    // no delivery records at all.
+    const controls = await store.controls();
+    for (const kind of kinds) {
+      const producer = options.producers?.[kind];
+      if (!producer || !controls?.sending_enabled || !kindSwitch(controls, kind)) continue;
+      const produced = await producer({ write: true });
+      for (const [key, value] of Object.entries(produced)) if (value) counts[`queue_${kind}_${key}`] = value;
+    }
+
     let requests = 0;
     while (requests < maxSends) {
       const claim = await store.claimNext(runId, kinds, LEASE_SECONDS);
@@ -150,16 +177,16 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
         bump(counts, "skipped_recipient_unavailable");
         continue;
       }
-      if (claim.kind === "affiliate_report" && !recipient.isAdmin) {
-        await store.releaseClaim(claim, { skipReason: "not_admin" });
-        bump(counts, "skipped_not_admin");
-        continue;
-      }
 
       const composed = await (composers[claim.kind] as Composer)({ claim });
       if ("skip" in composed) {
         await store.releaseClaim(claim, { skipReason: composed.skip });
         bump(counts, `skipped_${composed.skip}`);
+        continue;
+      }
+      if ("defer" in composed) {
+        const outcome = await store.rescheduleClaim(claim, composed.defer);
+        bump(counts, outcome === "rescheduled" ? `deferred_${composed.defer.reason}` : `defer_${outcome}`);
         continue;
       }
       if (composed.kind !== claim.kind) throw new Error("composer returned the wrong kind");
@@ -259,6 +286,8 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
 
 export type DryRunOptions = {
   store: NotificationStore;
+  /** Count what would be queued now (writes nothing). */
+  producers?: Partial<Record<NotificationKind, Producer>>;
   usageReader: UsageReader | null;
   assumedUsage?: { dailyUsed: number; monthlyUsed: number } | null;
   kinds: NotificationKind[];
@@ -298,12 +327,16 @@ export async function runDry(options: DryRunOptions): Promise<RunReport> {
   for (const row of due) {
     counts[`due_${row.kind}_${row.status}_${row.consent ? "consented" : "no_consent"}`] = row.deliveries;
   }
+  for (const kind of kinds) {
+    const producer = options.producers?.[kind];
+    if (!producer) continue;
+    const preview = await producer({ write: false });
+    for (const [key, value] of Object.entries(preview)) if (value) counts[`would_queue_${kind}_${key}`] = value;
+  }
 
   const switches = {
     sending_enabled: controls?.sending_enabled === true,
     occasion_reminders_enabled: controls?.occasion_reminders_enabled === true,
-    weekly_digest_enabled: controls?.weekly_digest_enabled === true,
-    affiliate_reports_enabled: controls?.affiliate_reports_enabled === true,
   };
   const wouldSendAtMost = quota.usageOk ? Math.min(eligible, quota.remaining, 40) : 0;
 
@@ -325,6 +358,10 @@ export async function runDry(options: DryRunOptions): Promise<RunReport> {
     switches,
     wouldSendAtMost,
   };
+}
+
+function kindSwitch(controls: NonNullable<Awaited<ReturnType<NotificationStore["controls"]>>>, kind: NotificationKind) {
+  return kind === "occasion_reminder" && controls.occasion_reminders_enabled === true;
 }
 
 function toObservation(read: UsageReadResult, observedAt: Date): UsageObservation | null {

@@ -15,7 +15,12 @@
  *                                       GET /usage. Its Resend permissions are still full access.
  */
 
-export const NOTIFICATION_KINDS = ["occasion_reminder", "weekly_digest", "affiliate_report"] as const;
+/**
+ * Occasion reminders are the only optional notification email. The weekly digest and affiliate
+ * performance reports were retired before they were built (migration 20261208130000); the database
+ * still allows their old kind values in the ledger but never treats them as consented or enabled.
+ */
+export const NOTIFICATION_KINDS = ["occasion_reminder"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export type NotificationMode = "off" | "dry_run" | "live";

@@ -1,8 +1,8 @@
 /**
- * Optional notification worker (Phase 2: delivery core only).
+ * Optional notification worker: occasion reminders, GiftPerch's only optional notification email.
  *
  *   Dry run (default; can't send):
- *     tsx scripts/run-notifications.ts [--kind=occasion_reminder,weekly_digest] [--assume-usage=12,340] [--record-run]
+ *     tsx scripts/run-notifications.ts [--kind=occasion_reminder] [--assume-usage=12,340] [--record-run]
  *
  *   Live (refused unless every safety layer agrees; see src/server/notifications/config.ts):
  *     NOTIFICATIONS_MODE=live tsx scripts/run-notifications.ts --live --kind=... --confirm-project-ref=<ref> [--max-sends=40]
@@ -14,14 +14,14 @@
  *   NOTIFICATIONS_RESEND_USAGE_API_KEY                    "Full access" Resend key, used only for GET /usage
  *   NOTIFICATION_UNSUBSCRIBE_SECRET                       32+ random characters
  *   NOTIFICATIONS_FROM_EMAIL                              optional, must be on mail.giftperch.com
- *   GIFTPERCH_ADMIN_EMAILS                                admin allow-list (affiliate reports only)
  *
- * No email content is generated yet: occasion reminders, the weekly digest and affiliate reports
- * register their composers in later phases. Until then a live run is refused.
+ * A live run first queues the reminders due now (only while the occasion reminder switches are on),
+ * then sends them. A dry run reports how many would be queued without writing anything. Any other
+ * --kind is refused (the weekly digest and affiliate reports were retired).
  * Output is counts and codes only.
  */
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   isNotificationKind,
   loadWorkerConfig,
@@ -29,13 +29,34 @@ import {
   usageKeyProblems,
   type NotificationKind,
 } from "../src/server/notifications/config";
+import {
+  createOccasionReminderComposer,
+  queueDueOccasionReminders,
+  SupabaseOccasionData,
+  SupabaseOccasionReminderQueue,
+} from "../src/server/notifications/occasionReminders";
 import { SupabaseRecipientDirectory } from "../src/server/notifications/recipients";
 import { ResendSendClient, ResendUsageClient } from "../src/server/notifications/resend";
 import { SupabaseNotificationStore } from "../src/server/notifications/store";
-import { runDry, runLive, type Composer } from "../src/server/notifications/worker";
+import { runDry, runLive, type Composer, type Producer } from "../src/server/notifications/worker";
 
-/** Filled in by Phases 3-5. Empty means a live run has nothing it's allowed to send. */
-const COMPOSERS: Partial<Record<NotificationKind, Composer>> = {};
+type Registry = {
+  composers: Partial<Record<NotificationKind, Composer>>;
+  producers: Partial<Record<NotificationKind, Producer>>;
+};
+
+/** The one registered kind: occasion reminders. */
+function registry(db: SupabaseClient, siteUrl: string, unsubscribeSecret: string | null): Registry {
+  const data = new SupabaseOccasionData(db);
+  const queue = unsubscribeSecret ? new SupabaseOccasionReminderQueue(db, unsubscribeSecret) : null;
+  return {
+    composers: { occasion_reminder: createOccasionReminderComposer({ data, siteUrl }) },
+    producers: {
+      occasion_reminder: ({ write }) =>
+        queueDueOccasionReminders({ data, queue: write ? queue : null, now: new Date() }),
+    },
+  };
+}
 
 function arg(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -67,6 +88,7 @@ async function main() {
   const config = loadWorkerConfig();
   const kinds = parseKinds(arg("kind"));
   const live = flag("live");
+  const { composers, producers } = registry(db, config.siteUrl, config.unsubscribeSecret);
   const log = (event: string, fields: Record<string, unknown> = {}) =>
     console.log(JSON.stringify({ event, ...fields }));
 
@@ -77,6 +99,7 @@ async function main() {
     const report = await runDry({
       store,
       kinds,
+      producers,
       assumedUsage,
       usageReader:
         !assumedUsage && keyProblems.length === 0
@@ -106,7 +129,8 @@ async function main() {
     sender: new ResendSendClient({ apiKey: config.apiKey ?? "-", baseUrl: config.apiBaseUrl }),
     usageReader: new ResendUsageClient({ apiKey: config.usageApiKey ?? "-", baseUrl: config.apiBaseUrl }),
     directory: new SupabaseRecipientDirectory(db),
-    composers: COMPOSERS,
+    composers,
+    producers,
     kinds,
     maxSends: Number(arg("max-sends") ?? 40),
     // Resend's 10 requests/second limit is shared with Supabase Auth's SMTP sends: stay well below it.

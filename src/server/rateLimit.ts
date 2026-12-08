@@ -32,6 +32,8 @@ export const RATE_LIMITS = {
    */
   unsubscribeIp: { scope: "notification-unsubscribe:ip", limit: 300, windowSeconds: 600 },
   unsubscribeToken: { scope: "notification-unsubscribe:token", limit: 10, windowSeconds: 600 },
+  /** Automatic timezone refreshes, per signed-in user (the browser sends at most one per session). */
+  timezoneSyncUser: { scope: "timezone-sync:user", limit: 20, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export type RateLimitResult = { allowed: boolean; retryAfter: number };

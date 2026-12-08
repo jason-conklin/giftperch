@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { CalendarHeart, Newspaper, ShieldCheck, TrendingUp } from "lucide-react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { CalendarHeart, Globe2, ShieldCheck } from "lucide-react";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import {
@@ -12,31 +12,51 @@ import {
   type NotificationSettingsResponse,
   type ReminderLeadDays,
 } from "@/lib/notificationPreferences";
+import { detectBrowserTimeZone, supportedTimeZones, timeZoneCity, timeZoneLabel } from "@/lib/timezone";
 import rowStyles from "./AccountInformation.module.css";
 import styles from "./NotificationPreferencesCard.module.css";
 
-type FormState = NotificationPreferences & { affiliateReports: boolean | null };
+/** "auto" follows the browser's timezone; anything else is a timezone the person picked. */
+type TimezoneChoice = string;
+
+type FormState = NotificationPreferences & {
+  timezoneChoice: TimezoneChoice;
+  /** The stored value, shown when the browser can't detect one. */
+  storedTimezone: string | null;
+};
 
 const LOAD_ERROR = "We couldn't load your notification preferences. Refresh the page to try again.";
+const AUTO = "auto";
+
+// The browser's timezone list never changes while the page is open.
+const noSubscription = () => () => {};
+const serverNull = () => null;
+const EMPTY_ZONES: string[] = [];
+const serverEmpty = () => EMPTY_ZONES;
+let zoneCache: string[] | null = null;
+const cachedTimeZones = () => (zoneCache ??= supportedTimeZones());
 
 function formFrom(response: NotificationSettingsResponse): FormState {
-  return { ...response.preferences, affiliateReports: response.admin?.affiliateReports ?? null };
+  return {
+    ...response.preferences,
+    timezoneChoice: response.timezone?.source === "manual" ? response.timezone.value : AUTO,
+    storedTimezone: response.timezone?.value ?? null,
+  };
 }
 
 function sameForm(a: FormState, b: FormState) {
   return (
     a.occasionReminders === b.occasionReminders &&
-    a.weeklyDigest === b.weeklyDigest &&
     a.reminderLeadDays === b.reminderLeadDays &&
-    a.affiliateReports === b.affiliateReports
+    a.timezoneChoice === b.timezoneChoice
   );
 }
 
 /**
- * Settings > Notifications: optional emails, all off until the person turns
- * them on. Reads and saves only through /api/settings/notifications, which
- * verifies the user and, for the admin-only option, administrator status on
- * the server. Nothing else on the Settings page can change these values.
+ * Settings > Notifications: occasion reminder emails, GiftPerch's only optional
+ * notification. Off until the person turns them on. Reads and saves only
+ * through /api/settings/notifications, which verifies the user on the server.
+ * Nothing else on the Settings page can change these values.
  */
 export function NotificationPreferencesCard() {
   const { status, user } = useSupabaseSession();
@@ -44,7 +64,14 @@ export function NotificationPreferencesCard() {
   const ids = useId();
 
   const [saved, setSaved] = useState<FormState | null>(null);
-  const [form, setForm] = useState<FormState>({ ...DEFAULT_NOTIFICATION_PREFERENCES, affiliateReports: null });
+  const [form, setForm] = useState<FormState>({
+    ...DEFAULT_NOTIFICATION_PREFERENCES,
+    timezoneChoice: AUTO,
+    storedTimezone: null,
+  });
+  // Browser-only values (null / empty while server rendering, so the markup matches on hydration).
+  const detectedZone = useSyncExternalStore(noSubscription, detectBrowserTimeZone, serverNull);
+  const zones = useSyncExternalStore(noSubscription, cachedTimeZones, serverEmpty);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -102,10 +129,14 @@ export function NotificationPreferencesCard() {
       if (!headers) throw new Error("no session");
       const body: Record<string, unknown> = {
         occasionReminders: form.occasionReminders,
-        weeklyDigest: form.weeklyDigest,
         reminderLeadDays: form.reminderLeadDays,
       };
-      if (form.affiliateReports !== null) body.affiliateReports = form.affiliateReports;
+      // The delivery timezone: the one the person picked, or the browser's own when "Automatic".
+      // Sent with reminders on, or when the choice changed. It never turns anything on by itself.
+      const zone = form.timezoneChoice === AUTO ? detectedZone : form.timezoneChoice;
+      if (zone && (form.occasionReminders || form.timezoneChoice !== saved?.timezoneChoice)) {
+        body.timezone = { value: zone, source: form.timezoneChoice === AUTO ? "detected" : "manual" };
+      }
       const response = await fetch("/api/settings/notifications", {
         method: "PUT",
         cache: "no-store",
@@ -142,7 +173,7 @@ export function NotificationPreferencesCard() {
           Notifications
         </h2>
         <p className="mt-2 text-sm leading-6 text-gp-evergreen/70">
-          Optional emails from GiftPerch. They stay off until you turn them on.
+          Optional reminder emails from GiftPerch. They stay off until you turn them on.
         </p>
       </header>
 
@@ -157,7 +188,7 @@ export function NotificationPreferencesCard() {
           id={`${ids}-reminders`}
           icon={<CalendarHeart aria-hidden="true" />}
           title="Occasion reminders"
-          description="Get a friendly reminder before birthdays, holidays and other upcoming occasions."
+          description="Get a friendly email before your recipients' birthdays and the occasions you've added."
           checked={form.occasionReminders}
           disabled={disabled}
           onChange={(checked) => update({ occasionReminders: checked })}
@@ -182,37 +213,25 @@ export function NotificationPreferencesCard() {
               <p className={styles.hint}>Turn on occasion reminders to choose when they arrive.</p>
             ) : null}
           </fieldset>
+          <TimezoneField
+            id={`${ids}-timezone`}
+            disabled={disabled || !form.occasionReminders}
+            choice={form.timezoneChoice}
+            detected={detectedZone}
+            stored={form.storedTimezone}
+            zones={zones}
+            remindersOn={form.occasionReminders}
+            onChange={(timezoneChoice) => update({ timezoneChoice })}
+          />
         </Option>
 
-        <Option
-          id={`${ids}-digest`}
-          icon={<Newspaper aria-hidden="true" />}
-          title="Weekly digest"
-          description="Receive a weekly summary of upcoming occasions and your gift planning activity."
-          checked={form.weeklyDigest}
-          disabled={disabled}
-          onChange={(checked) => update({ weeklyDigest: checked })}
-        />
-
-        {form.affiliateReports !== null ? (
-          <Option
-            id={`${ids}-affiliate`}
-            icon={<TrendingUp aria-hidden="true" />}
-            title="Affiliate performance"
-            adminOnly
-            description="A weekly summary of affiliate clicks and conversions."
-            checked={form.affiliateReports}
-            disabled={disabled}
-            onChange={(checked) => update({ affiliateReports: checked })}
-          />
-        ) : null}
       </div>
 
       <p className={styles.note}>
         <ShieldCheck aria-hidden="true" />
         <span>
           Important account and security emails, like sign-in links and password resets, are always sent and
-          aren&apos;t affected by these preferences.
+          aren&apos;t affected by this setting.
         </span>
       </p>
 
@@ -235,6 +254,60 @@ export function NotificationPreferencesCard() {
   );
 }
 
+function TimezoneField({
+  id,
+  disabled,
+  choice,
+  detected,
+  stored,
+  zones,
+  remindersOn,
+  onChange,
+}: {
+  id: string;
+  disabled: boolean;
+  choice: TimezoneChoice;
+  detected: string | null;
+  stored: string | null;
+  zones: string[];
+  remindersOn: boolean;
+  onChange: (choice: TimezoneChoice) => void;
+}) {
+  const automatic = detected ?? stored;
+  const options = choice !== AUTO && !zones.includes(choice) ? [choice, ...zones] : zones;
+  const missing = remindersOn && choice === AUTO && !automatic;
+  return (
+    <div className={styles.timezone}>
+      <label htmlFor={id} className={styles.timezoneLabel}>
+        <Globe2 aria-hidden="true" />
+        Time zone
+      </label>
+      <select
+        id={id}
+        className={styles.timezoneSelect}
+        value={choice}
+        disabled={disabled}
+        aria-describedby={`${id}-hint`}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value={AUTO}>
+          {automatic ? `Automatic (${timeZoneCity(automatic)})` : "Automatic (not detected)"}
+        </option>
+        {options.map((zone) => (
+          <option key={zone} value={zone}>
+            {timeZoneLabel(zone)}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-hint`} className={missing ? styles.warning : styles.hint}>
+        {missing
+          ? "We couldn't detect your time zone. Choose one so reminders can be sent."
+          : "Reminders arrive around 9 AM in this time zone."}
+      </p>
+    </div>
+  );
+}
+
 function Option({
   id,
   icon,
@@ -242,7 +315,6 @@ function Option({
   description,
   checked,
   disabled,
-  adminOnly = false,
   onChange,
   children,
 }: {
@@ -252,7 +324,6 @@ function Option({
   description: string;
   checked: boolean;
   disabled: boolean;
-  adminOnly?: boolean;
   onChange: (checked: boolean) => void;
   children?: ReactNode;
 }) {
@@ -264,7 +335,6 @@ function Option({
           <div>
             <p id={`${id}-title`} className={styles.optionTitle}>
               {title}
-              {adminOnly ? <span className={styles.adminTag}>Admin</span> : null}
             </p>
             <p id={`${id}-description`} className={styles.optionText}>
               {description}

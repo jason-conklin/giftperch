@@ -327,10 +327,10 @@ test("email rendering escapes every dynamic value and includes footer links", ()
   assert.equal(escapeHtml(`<a href="x">'&`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
   const email = renderNotificationEmail(
     {
-      kind: "weekly_digest",
+      kind: "occasion_reminder",
       subject: "Your week",
       preheader: "<img src=x onerror=alert(1)>",
-      eyebrow: "Weekly digest",
+      eyebrow: "Occasion reminder",
       heading: "Maya's <birthday>",
       paragraphs: ["<script>alert(1)</script>"],
       button: { label: "Open GiftPerch", url: "https://www.giftperch.com/dashboard" },
@@ -349,7 +349,7 @@ test("email rendering escapes every dynamic value and includes footer links", ()
   assert.ok(email.text.includes("Unsubscribe: https://www.giftperch.com/unsubscribe?token=abc"));
   assert.throws(() =>
     renderNotificationEmail(
-      { kind: "weekly_digest", subject: "s", preheader: "p", eyebrow: "e", heading: "h", paragraphs: [], button: { label: "x", url: "javascript:alert(1)" } },
+      { kind: "occasion_reminder", subject: "s", preheader: "p", eyebrow: "e", heading: "h", paragraphs: [], button: { label: "x", url: "javascript:alert(1)" } },
       { siteUrl: "https://www.giftperch.com", preferencesUrl: "https://www.giftperch.com/settings", unsubscribeUrl: "https://www.giftperch.com/u" },
     ),
   );
@@ -397,6 +397,11 @@ class FakeStore implements NotificationStore {
   async releaseClaim(_claim: Claim, options: { skipReason?: string; errorCode?: string }) {
     this.released.push(options);
   }
+  rescheduled: { scheduledFor: Date; expiresAt: Date; leadDays?: number }[] = [];
+  async rescheduleClaim(_claim: Claim, when: { scheduledFor: Date; expiresAt: Date; leadDays?: number }) {
+    this.rescheduled.push(when);
+    return "rescheduled" as const;
+  }
   async quotaState(usage: unknown): Promise<QuotaState> {
     return {
       usageOk: usage !== null,
@@ -416,11 +421,11 @@ class FakeStore implements NotificationStore {
     return null;
   }
   async dueSummary() {
-    return [{ kind: "weekly_digest", status: "pending", consent: true, kind_enabled: false, deliveries: 3 }];
+    return [{ kind: "occasion_reminder", status: "pending", consent: true, kind_enabled: false, deliveries: 3 }];
   }
 }
 
-const claim = (n: number, kind: NotificationKind = "weekly_digest"): Claim => ({
+const claim = (n: number, kind: NotificationKind = "occasion_reminder"): Claim => ({
   deliveryId: `6f1c2c4e-1f53-4b5e-9a7a-2f6d4c8b9e0${n}`,
   claimToken: `c${n}`,
   kind,
@@ -464,15 +469,15 @@ class FakeUsage implements UsageReader {
 const directory = {
   async lookup(userId: string) {
     if (userId === "u9") return null;
-    return { email: `${userId}@example.test`, emailConfirmed: true, isAdmin: userId === "u5" };
+    return { email: `${userId}@example.test`, emailConfirmed: true };
   },
 };
 
 const composer: Composer = async () => ({
-  kind: "weekly_digest",
+  kind: "occasion_reminder",
   subject: "Your GiftPerch week\r\nBcc: someone@example.test",
   preheader: "p",
-  eyebrow: "Weekly digest",
+  eyebrow: "Occasion reminder",
   heading: "h",
   paragraphs: ["x"],
 });
@@ -486,8 +491,8 @@ const baseLive = (store: FakeStore, sender: FakeSender, overrides: Record<string
     sender,
     usageReader,
     directory,
-    composers: { weekly_digest: composer },
-    kinds: ["weekly_digest"],
+    composers: { occasion_reminder: composer },
+    kinds: ["occasion_reminder"],
     maxSends: 40,
     ...overrides,
   });
@@ -503,7 +508,9 @@ test("live run refuses without every safety layer and touches nothing", async ()
     { config: liveConfig({ usageApiKey: null }) },
     { config: liveConfig({ usageApiKey: KEY }) },
     { composers: {} },
-    { kinds: ["weekly_digest", "occasion_reminder"] },
+    // The retired kinds can't be requested, even alongside a supported one.
+    { kinds: ["occasion_reminder", "weekly_digest"] as unknown as NotificationKind[] },
+    { kinds: ["affiliate_report"] as unknown as NotificationKind[] },
   ]) {
     const report = await baseLive(store, sender, overrides, usage);
     assert.equal(report.outcome, "refused");
@@ -618,16 +625,12 @@ test("ambiguous results are recorded as ambiguous; the run continues", async () 
   assert.equal(report.counts.sent, 1);
 });
 
-test("unknown recipients and non-admin affiliate reports are skipped, not sent", async () => {
+test("unknown recipients are skipped, not sent", async () => {
   const store = new FakeStore();
-  store.claims = [claim(9), claim(1, "affiliate_report")];
+  store.claims = [claim(9)];
   const sender = new FakeSender();
-  const adminComposer: Composer = async () => ({ kind: "affiliate_report", subject: "s", preheader: "p", eyebrow: "e", heading: "h", paragraphs: [] });
-  await baseLive(store, sender, {
-    composers: { weekly_digest: composer, affiliate_report: adminComposer },
-    kinds: ["weekly_digest", "affiliate_report"],
-  });
-  assert.deepEqual(store.released.map((r) => r.skipReason), ["recipient_unavailable", "not_admin"]);
+  await baseLive(store, sender);
+  assert.deepEqual(store.released.map((r) => r.skipReason), ["recipient_unavailable"]);
   assert.equal(sender.sent.length, 0);
 });
 
@@ -643,14 +646,14 @@ test("a run never makes more than 40 send requests", async () => {
 test("dry run reports without claiming, reserving or sending", async () => {
   const store = new FakeStore();
   const usage = new FakeUsage();
-  const report = await runDry({ store, usageReader: usage, kinds: ["weekly_digest"], recordRun: true });
+  const report = await runDry({ store, usageReader: usage, kinds: ["occasion_reminder"], recordRun: true });
   assert.equal(store.claimCalls + store.reserveCalls, 0);
   assert.equal(usage.reads, 1);
   assert.equal(report.counts.usage_source_provider_usage_endpoint, 1);
   assert.equal(report.mode, "dry_run");
   assert.equal(report.wouldSendAtMost, 0); // switches are off
   assert.equal(store.runs[0].mode, "dry_run");
-  const noUsage = await runDry({ store, usageReader: null, kinds: ["weekly_digest"] });
+  const noUsage = await runDry({ store, usageReader: null, kinds: ["occasion_reminder"] });
   assert.equal(noUsage.stopReason, "usage_missing");
   assert.equal(noUsage.wouldSendAtMost, 0);
 });

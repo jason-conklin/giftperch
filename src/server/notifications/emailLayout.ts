@@ -46,14 +46,6 @@ export const KIND_LABELS: Record<NotificationKind, { name: string; reason: strin
     name: "occasion reminders",
     reason: "You're receiving this because you turned on occasion reminders in your GiftPerch settings.",
   },
-  weekly_digest: {
-    name: "the weekly digest",
-    reason: "You're receiving this because you turned on the weekly digest in your GiftPerch settings.",
-  },
-  affiliate_report: {
-    name: "affiliate performance reports",
-    reason: "You're receiving this because affiliate performance reports are turned on for your admin account.",
-  },
 };
 
 export type NotificationEmailContent = {

@@ -1,13 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAdminUser } from "../adminAuth";
 import type { Recipient, RecipientDirectory } from "./worker";
 
 /** Looks up a recipient's address at send time only; addresses are never stored by the worker. */
 export class SupabaseRecipientDirectory implements RecipientDirectory {
-  constructor(
-    private readonly db: SupabaseClient,
-    private readonly adminList: string | undefined = process.env.GIFTPERCH_ADMIN_EMAILS,
-  ) {}
+  constructor(private readonly db: SupabaseClient) {}
 
   async lookup(userId: string): Promise<Recipient | null> {
     const { data, error } = await this.db.auth.admin.getUserById(userId);
@@ -23,7 +19,6 @@ export class SupabaseRecipientDirectory implements RecipientDirectory {
     return {
       email: user.email,
       emailConfirmed: Boolean(user.email_confirmed_at) && !banned,
-      isAdmin: isAdminUser(user, this.adminList),
     };
   }
 }
