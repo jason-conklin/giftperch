@@ -21,7 +21,7 @@ import {
   type SendResult,
   type UsageReadResult,
 } from "./resend";
-import type { Claim, NotificationStore, QuotaState, Reservation } from "./store";
+import type { Claim, DeliveryScope, NotificationStore, QuotaState, Reservation } from "./store";
 import {
   createUnsubscribeToken,
   hashUnsubscribeToken,
@@ -417,6 +417,15 @@ class FakeStore implements NotificationStore {
       remaining: usage === null ? 0 : 40,
     };
   }
+  scope: DeliveryScope = { mode: "all" };
+  /** The secret the deliveries were queued with (the worker's config uses the same one). */
+  queuedWithSecret = "s".repeat(40);
+  async unsubscribeTokenHash(deliveryId: string) {
+    return hashUnsubscribeToken(createUnsubscribeToken(this.queuedWithSecret, deliveryId));
+  }
+  async deliveryScope() {
+    return this.scope;
+  }
   async controls() {
     return null;
   }
@@ -601,6 +610,19 @@ test("quota and kill-switch decisions stop the run; consent revocation only skip
   assert.equal(sender.sent.length, 1);
 });
 
+test("a reminder another worker already sent for the same occasion is skipped, and the run goes on", async () => {
+  // notification_reserve_send returns recently_reminded when an overlapping run already reserved a
+  // reminder for the same occasion (e.g. after a date edit): no email, no stop.
+  const store = new FakeStore();
+  store.claims = [claim(1), claim(2)];
+  store.reservations = [{ decision: "recently_reminded", attemptNumber: null, attemptId: null, reservedAt: null, dailyRemaining: 5, monthlyRemaining: 5 }];
+  const sender = new FakeSender();
+  const report = await baseLive(store, sender);
+  assert.equal(report.counts.not_sent_recently_reminded, 1);
+  assert.equal(report.stopReason, null);
+  assert.equal(sender.sent.length, 1, "only the second claim is sent");
+});
+
 test("provider quota exhaustion or a bad key stops the run after recording the attempt", async () => {
   for (const result of [
     { kind: "rejected_retryable", code: "daily_quota_exceeded", httpStatus: 429, retryAfterSeconds: 3600, stopRun: true, usage: null },
@@ -656,4 +678,104 @@ test("dry run reports without claiming, reserving or sending", async () => {
   const noUsage = await runDry({ store, usageReader: null, kinds: ["occasion_reminder"] });
   assert.equal(noUsage.stopReason, "usage_missing");
   assert.equal(noUsage.wouldSendAtMost, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Controlled-test delivery scope (notification_controls.delivery_scope)
+// ---------------------------------------------------------------------------
+
+test("controlled test: an empty allow-list or an unreadable scope refuses before anything happens", async () => {
+  for (const [scope, reason] of [
+    [{ mode: "test_only", userIds: new Set<string>() }, "test_scope_empty"],
+    [{ mode: "unknown" }, "delivery_scope_unknown"],
+  ] as const) {
+    const store = new FakeStore();
+    store.scope = scope;
+    store.claims = [claim(1)];
+    const sender = new FakeSender();
+    const report = await baseLive(store, sender);
+    assert.equal(report.outcome, "refused");
+    assert.equal(report.stopReason, reason);
+    assert.equal(store.runs.length + store.claimCalls + store.reserveCalls + sender.sent.length, 0);
+  }
+});
+
+test("controlled test: only allow-listed accounts are delivered, and the run is marked as a controlled test", async () => {
+  const store = new FakeStore();
+  store.scope = { mode: "test_only", userIds: new Set(["u1"]) };
+  store.claims = [claim(1)];
+  const sender = new FakeSender();
+  const report = await baseLive(store, sender);
+  assert.equal(sender.sent.length, 1);
+  assert.equal(report.counts.delivery_scope_test_only, 1);
+  assert.deepEqual(report.scope, { mode: "test_only", testAccounts: 1 });
+  assert.ok(!JSON.stringify(report).includes("u1"), "the report never carries test account ids");
+});
+
+test("controlled test: a claim outside the allow-list is handed back unchanged (not skipped) and stops the run", async () => {
+  const store = new FakeStore();
+  store.scope = { mode: "test_only", userIds: new Set(["u1"]) };
+  store.claims = [claim(2), claim(1)];
+  const sender = new FakeSender();
+  const report = await baseLive(store, sender);
+  assert.equal(sender.sent.length, 0);
+  assert.equal(store.reserveCalls, 0);
+  assert.equal(report.stopReason, "not_in_test_scope");
+  assert.deepEqual(store.released, [{}], "released without a skip reason, so the reminder isn't suppressed");
+});
+
+test("controlled test: the database's not_in_test_scope reservation decision stops the run", async () => {
+  const store = new FakeStore();
+  store.scope = { mode: "test_only", userIds: new Set(["u1", "u2"]) };
+  store.claims = [claim(1), claim(2)];
+  store.reservations = [{ decision: "not_in_test_scope", attemptNumber: null, attemptId: null, reservedAt: null, dailyRemaining: 5, monthlyRemaining: 5 }];
+  const sender = new FakeSender();
+  const report = await baseLive(store, sender);
+  assert.equal(sender.sent.length, 0);
+  assert.equal(report.stopReason, "not_in_test_scope");
+});
+
+test("controlled test: a dry run with an empty allow-list would send nothing", async () => {
+  const store = new FakeStore();
+  store.scope = { mode: "test_only", userIds: new Set() };
+  const report = await runDry({ store, usageReader: new FakeUsage(), kinds: ["occasion_reminder"] });
+  assert.equal(report.wouldSendAtMost, 0);
+  assert.equal(report.counts.delivery_scope_test_only, 1);
+  assert.deepEqual(report.scope, { mode: "test_only", testAccounts: 0 });
+});
+
+test("controlled test: a restricted dry run also previews (read-only) what normal delivery would queue", async () => {
+  const store = new FakeStore();
+  store.scope = { mode: "test_only", userIds: new Set(["u-test"]) };
+  const calls: { write: boolean; scope?: string }[] = [];
+  const producer = async ({ write, scope }: { write: boolean; scope?: { mode: string } }) => {
+    calls.push({ write, scope: scope?.mode });
+    return scope?.mode === "all" ? { due: 3 } : { due: 1 };
+  };
+  const report = await runDry({
+    store, usageReader: new FakeUsage(), kinds: ["occasion_reminder"], producers: { occasion_reminder: producer },
+  });
+  assert.deepEqual(calls, [{ write: false, scope: "test_only" }, { write: false, scope: "all" }]);
+  assert.equal(report.counts.would_queue_occasion_reminder_due, 1);
+  assert.equal(report.counts.if_scope_all_would_queue_occasion_reminder_due, 3);
+
+  store.scope = { mode: "all" };
+  calls.length = 0;
+  const normal = await runDry({
+    store, usageReader: new FakeUsage(), kinds: ["occasion_reminder"], producers: { occasion_reminder: producer },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(normal.counts.if_scope_all_would_queue_occasion_reminder_due, undefined);
+});
+
+test("a delivery queued with a different unsubscribe secret is never sent with a dead unsubscribe link", async () => {
+  const store = new FakeStore();
+  store.queuedWithSecret = "t".repeat(40); // e.g. the secret was rotated while this reminder was queued
+  store.claims = [claim(1), claim(2)];
+  const sender = new FakeSender();
+  const report = await baseLive(store, sender);
+  assert.equal(sender.sent.length, 0);
+  assert.equal(store.reserveCalls, 0, "stopped before reserving any quota");
+  assert.equal(report.stopReason, "unsubscribe_secret_mismatch");
+  assert.deepEqual(store.released, [{ errorCode: "unsubscribe_secret_mismatch", delaySeconds: 3600 }], "handed back, not skipped");
 });

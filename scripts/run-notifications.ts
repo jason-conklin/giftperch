@@ -31,6 +31,7 @@ import {
 } from "../src/server/notifications/config";
 import {
   createOccasionReminderComposer,
+  existingDeliveryKeys,
   queueDueOccasionReminders,
   SupabaseOccasionData,
   SupabaseOccasionReminderQueue,
@@ -52,8 +53,14 @@ function registry(db: SupabaseClient, siteUrl: string, unsubscribeSecret: string
   return {
     composers: { occasion_reminder: createOccasionReminderComposer({ data, siteUrl }) },
     producers: {
-      occasion_reminder: ({ write }) =>
-        queueDueOccasionReminders({ data, queue: write ? queue : null, now: new Date() }),
+      occasion_reminder: ({ write, scope }) =>
+        queueDueOccasionReminders({
+          data,
+          queue: write ? queue : null,
+          now: new Date(),
+          scope,
+          existingKeys: write ? undefined : (keys) => existingDeliveryKeys(db, keys),
+        }),
     },
   };
 }

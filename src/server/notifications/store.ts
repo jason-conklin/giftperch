@@ -26,6 +26,10 @@ export type ReserveDecision =
   | "expired"
   | "idempotency_window_elapsed"
   | "consent_revoked"
+  /** Occasion reminder: the same occasion was already reminded (or possibly) in this reminder's window. */
+  | "recently_reminded"
+  /** Delivery is restricted to allow-listed test accounts and this user isn't one (nothing changed). */
+  | "not_in_test_scope"
   | "max_attempts"
   | "daily_quota"
   | "monthly_quota"
@@ -108,6 +112,18 @@ export type EnqueueResult = "queued" | "duplicate" | "not_opted_in";
 
 export type RescheduleOutcome = "rescheduled" | "not_claimed" | "already_attempted" | "invalid_window";
 
+/**
+ * Who optional notifications may currently be delivered to (notification_controls.delivery_scope).
+ * `test_only`: only the allow-listed test accounts in notification_test_recipients (internal user ids).
+ * `unknown`: the scope can't be read or has an unexpected value; callers must treat it as "nobody".
+ */
+export type DeliveryScope =
+  | { mode: "all" }
+  | { mode: "test_only"; userIds: ReadonlySet<string> }
+  | { mode: "unknown" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export interface NotificationStore {
   createRun(mode: "dry_run" | "live"): Promise<string>;
   finishRun(
@@ -127,6 +143,10 @@ export interface NotificationStore {
   rescheduleClaim(claim: Claim, when: { scheduledFor: Date; expiresAt: Date; leadDays?: number }): Promise<RescheduleOutcome>;
   quotaState(usage: UsageObservation | null): Promise<QuotaState>;
   controls(): Promise<Controls | null>;
+  /** Read once per run; the database re-checks the scope when queueing, claiming and reserving. */
+  deliveryScope(): Promise<DeliveryScope>;
+  /** The SHA-256 of the unsubscribe token stored when the delivery was queued. */
+  unsubscribeTokenHash(deliveryId: string): Promise<string | null>;
   dueSummary(kinds: NotificationKind[]): Promise<DueSummaryRow[]>;
 }
 
@@ -301,6 +321,28 @@ export class SupabaseNotificationStore implements NotificationStore {
     const { data, error } = await this.db.from("notification_controls").select("*").eq("id", true).maybeSingle();
     if (error) fail("controls", error);
     return (data as Controls | null) ?? null;
+  }
+
+  async unsubscribeTokenHash(deliveryId: string) {
+    const { data, error } = await this.db
+      .from("notification_deliveries")
+      .select("unsubscribe_token_hash")
+      .eq("id", deliveryId)
+      .maybeSingle();
+    if (error) fail("unsubscribeTokenHash", error);
+    return ((data as { unsubscribe_token_hash?: string } | null)?.unsubscribe_token_hash ?? null) as string | null;
+  }
+
+  async deliveryScope(): Promise<DeliveryScope> {
+    const controls = (await this.controls()) as (Controls & { delivery_scope?: unknown }) | null;
+    if (controls?.delivery_scope === "all") return { mode: "all" };
+    if (controls?.delivery_scope !== "test_only") return { mode: "unknown" };
+    const { data, error } = await this.db.from("notification_test_recipients").select("user_id").limit(100);
+    if (error) fail("deliveryScope", error);
+    const ids = ((data ?? []) as { user_id: unknown }[]).map((row) => row.user_id);
+    // Anything malformed fails closed: an empty allow-list means nobody can receive anything.
+    if (!ids.every((id) => typeof id === "string" && UUID.test(id))) return { mode: "test_only", userIds: new Set() };
+    return { mode: "test_only", userIds: new Set(ids as string[]) };
   }
 
   async dueSummary(kinds: NotificationKind[]) {

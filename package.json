@@ -16,7 +16,8 @@
     "awin:audit": "tsx scripts/audit-awin-catalog.ts",
     "awin:backfill-classifications": "tsx scripts/backfill-awin-product-classifications.ts",
     "awin:validate-destinations": "tsx scripts/validate-awin-destinations.ts",
-    "awin:refresh": "tsx scripts/refresh-awin-catalog.ts"
+    "awin:refresh": "tsx scripts/refresh-awin-catalog.ts",
+    "notifications:run": "tsx scripts/run-notifications.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.81.1",

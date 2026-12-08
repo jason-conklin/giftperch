@@ -18,8 +18,8 @@ import type { NotificationKind, WorkerConfig } from "./config";
 import { isNotificationKind, liveSendingProblems } from "./config";
 import { KIND_LABELS, renderNotificationEmail, type NotificationEmailContent } from "./emailLayout";
 import { IDEMPOTENCY_PREFIX, type EmailPayload, type SendKeyCheck, type SendResult, type UsageReadResult } from "./resend";
-import type { Claim, NotificationStore, QuotaState, ReserveDecision, UsageObservation } from "./store";
-import { createUnsubscribeToken, oneClickUnsubscribeUrl, unsubscribePageUrl } from "./unsubscribeToken";
+import type { Claim, DeliveryScope, NotificationStore, QuotaState, ReserveDecision, UsageObservation } from "./store";
+import { createUnsubscribeToken, hashUnsubscribeToken, oneClickUnsubscribeUrl, unsubscribePageUrl } from "./unsubscribeToken";
 
 export type Recipient = { email: string; emailConfirmed: boolean };
 
@@ -43,7 +43,7 @@ export type Composer = (input: { claim: Claim }) => Promise<ComposerResult>;
  * Queues the notifications of one kind that are due now. Runs at the start of a live run, only when
  * the global and per-kind switches are on; with `write: false` (dry runs) it only counts.
  */
-export type Producer = (options: { write: boolean }) => Promise<Record<string, number>>;
+export type Producer = (options: { write: boolean; scope?: DeliveryScope }) => Promise<Record<string, number>>;
 
 /** Reads account-wide usage (GET /usage). Can't send. */
 export interface UsageReader {
@@ -69,7 +69,13 @@ export type RunReport = {
   due?: { kind: string; status: string; consent: boolean; kindEnabled: boolean; deliveries: number }[];
   switches?: Record<string, boolean>;
   wouldSendAtMost?: number;
+  /** Delivery scope: "test_only" marks a controlled test. Only a count of test accounts, never ids. */
+  scope?: { mode: DeliveryScope["mode"]; testAccounts: number | null };
 };
+
+function scopeSummary(scope: DeliveryScope): NonNullable<RunReport["scope"]> {
+  return { mode: scope.mode, testAccounts: scope.mode === "test_only" ? scope.userIds.size : null };
+}
 
 /** Reservation decisions that mean no further email may go out in this run. */
 const STOP_DECISIONS = new Set<ReserveDecision>([
@@ -86,6 +92,7 @@ const STOP_DECISIONS = new Set<ReserveDecision>([
   "usage_regressed",
   "awaiting_provider_count",
   "controls_missing",
+  "not_in_test_scope",
 ]);
 
 const USAGE_REUSE_MS = 20_000;
@@ -135,6 +142,17 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
     return { mode: "live", runId: null, outcome: "refused", stopReason: reason, counts, usage: null };
   }
 
+  // Controlled-test scope: an unreadable scope, or a test-only scope with no allow-listed test
+  // account, refuses the whole run (fail closed). The database enforces the scope again.
+  const scope = await store.deliveryScope();
+  const scopeProblem =
+    scope.mode === "unknown" ? "delivery_scope_unknown" : scope.mode === "test_only" && scope.userIds.size === 0 ? "test_scope_empty" : null;
+  if (scopeProblem) {
+    log("refused", { reason: scopeProblem });
+    return { mode: "live", runId: null, outcome: "refused", stopReason: scopeProblem, counts, usage: null, scope: scopeSummary(scope) };
+  }
+  counts[`delivery_scope_${scope.mode}`] = 1;
+
   const maxSends = Math.min(Math.max(Math.trunc(options.maxSends), 0), 40);
   const unsubscribeSecret = config.unsubscribeSecret as string;
 
@@ -154,7 +172,7 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
     for (const kind of kinds) {
       const producer = options.producers?.[kind];
       if (!producer || !controls?.sending_enabled || !kindSwitch(controls, kind)) continue;
-      const produced = await producer({ write: true });
+      const produced = await producer({ write: true, scope });
       for (const [key, value] of Object.entries(produced)) if (value) counts[`queue_${kind}_${key}`] = value;
     }
 
@@ -163,6 +181,15 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
       const claim = await store.claimNext(runId, kinds, LEASE_SECONDS);
       if (!claim) break;
       bump(counts, "claimed");
+      if (scope.mode !== "all" && !(scope.mode === "test_only" && scope.userIds.has(claim.userId))) {
+        // Can't happen while the database filter holds; if it ever does, hand the delivery back
+        // unchanged (not skipped, so a real reminder isn't suppressed) and stop.
+        await store.releaseClaim(claim, {});
+        bump(counts, "not_sent_not_in_test_scope");
+        outcome = "stopped";
+        stopReason = "not_in_test_scope";
+        break;
+      }
 
       let recipient: Recipient | null;
       try {
@@ -192,6 +219,16 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
       if (composed.kind !== claim.kind) throw new Error("composer returned the wrong kind");
 
       const token = createUnsubscribeToken(unsubscribeSecret, claim.deliveryId);
+      // The web app recognises a link only by the hash stored when the delivery was queued. If this
+      // run's secret differs from the one used then (a rotation with reminders still queued, or a
+      // wrong value), the email's unsubscribe links wouldn't work: send nothing and stop.
+      if ((await store.unsubscribeTokenHash(claim.deliveryId)) !== hashUnsubscribeToken(token)) {
+        await store.releaseClaim(claim, { errorCode: "unsubscribe_secret_mismatch", delaySeconds: 3600 });
+        bump(counts, "not_sent_unsubscribe_secret_mismatch");
+        outcome = "stopped";
+        stopReason = "unsubscribe_secret_mismatch";
+        break;
+      }
       const rendered = renderNotificationEmail(composed, {
         siteUrl: config.siteUrl,
         preferencesUrl: `${config.siteUrl}/settings#notifications`,
@@ -281,6 +318,7 @@ export async function runLive(options: LiveRunOptions): Promise<RunReport> {
     stopReason,
     counts,
     usage: usage ? { dailyUsed: usage.dailyUsed, monthlyUsed: usage.monthlyUsed } : null,
+    scope: scopeSummary(scope),
   };
 }
 
@@ -299,6 +337,9 @@ export async function runDry(options: DryRunOptions): Promise<RunReport> {
   const { store, kinds } = options;
   const counts: Record<string, number> = {};
   const controls = await store.controls();
+  const scope = await store.deliveryScope();
+  counts[`delivery_scope_${scope.mode}`] = 1;
+  const scopeAllowsAny = scope.mode === "all" || (scope.mode === "test_only" && scope.userIds.size > 0);
 
   let usage: UsageObservation | null = null;
   let usageSource = "none";
@@ -330,15 +371,21 @@ export async function runDry(options: DryRunOptions): Promise<RunReport> {
   for (const kind of kinds) {
     const producer = options.producers?.[kind];
     if (!producer) continue;
-    const preview = await producer({ write: false });
+    const preview = await producer({ write: false, scope });
     for (const [key, value] of Object.entries(preview)) if (value) counts[`would_queue_${kind}_${key}`] = value;
+    // While the scope is restricted, also show (read-only) what normal delivery would select, so
+    // scheduled dry runs keep exercising candidate selection before 'all' is ever activated.
+    if (scope.mode !== "all") {
+      const ifAll = await producer({ write: false, scope: { mode: "all" } });
+      for (const [key, value] of Object.entries(ifAll)) if (value) counts[`if_scope_all_would_queue_${kind}_${key}`] = value;
+    }
   }
 
   const switches = {
     sending_enabled: controls?.sending_enabled === true,
     occasion_reminders_enabled: controls?.occasion_reminders_enabled === true,
   };
-  const wouldSendAtMost = quota.usageOk ? Math.min(eligible, quota.remaining, 40) : 0;
+  const wouldSendAtMost = quota.usageOk && scopeAllowsAny ? Math.min(eligible, quota.remaining, 40) : 0;
 
   let runId: string | null = null;
   if (options.recordRun) {
@@ -357,6 +404,7 @@ export async function runDry(options: DryRunOptions): Promise<RunReport> {
     due,
     switches,
     wouldSendAtMost,
+    scope: scopeSummary(scope),
   };
 }
 

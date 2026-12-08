@@ -1,3 +1,4 @@
+import { createUnsubscribeToken, hashUnsubscribeToken } from "./unsubscribeToken";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { occasionSources, type OccasionSource } from "../../lib/occasions/occurrences";
@@ -11,6 +12,7 @@ import {
   formatOccasionDate,
   greetingFirstName,
   occasionReminderContent,
+  occasionReminderDedupeKey,
   queueDueOccasionReminders,
   reminderWindow,
   type OccasionData,
@@ -19,7 +21,7 @@ import {
   type ReminderSettings,
   type UserOccasions,
 } from "./occasionReminders";
-import type { Claim, NotificationStore, QuotaState, Reservation } from "./store";
+import type { Claim, DeliveryScope, NotificationStore, QuotaState, Reservation } from "./store";
 import { runDry, runLive, type Composer } from "./worker";
 import { localDate, localParts, zonedTimeToUtc } from "./zonedTime";
 
@@ -233,6 +235,59 @@ test("queueing: every due occasion for every recipient, once; people without a t
   const again = await queueDueOccasionReminders({ data, queue, now: at("2026-12-07T20:00:00Z") });
   assert.equal(again.duplicate, 3);
   assert.equal(again.queued ?? 0, 0);
+});
+
+test("dry run: due reminders are split into already queued and not yet queued, read-only", async () => {
+  const data = new FakeData();
+  data.users = [user("u1")];
+  data.data.set("u1", {
+    recipients: [
+      { id: "r1", name: "Sarah", birthday: "1990-12-14" },
+      { id: "r2", name: "Leo", birthday: "1985-12-14" },
+    ],
+    events: [],
+  });
+  const asked: string[][] = [];
+  const existingKeys = async (keys: string[]) => {
+    asked.push(keys);
+    return new Set(["occasion_reminder:u1:b:r1:2026-12-14"]);
+  };
+  const counts = await queueDueOccasionReminders({ data, queue: null, now: at("2026-12-07T15:00:00Z"), existingKeys });
+  assert.equal(counts.due, 2);
+  assert.equal(counts.due_already_queued, 1);
+  assert.equal(counts.due_not_yet_queued, 1);
+  assert.deepEqual(asked, [["occasion_reminder:u1:b:r1:2026-12-14", "occasion_reminder:u1:b:r2:2026-12-14"]]);
+  // Same format as the database's dedupe key (notification_enqueue_occasion_reminder).
+  assert.equal(
+    occasionReminderDedupeKey("u1", { sourceType: "event", sourceId: "e1" }, "2026-12-14"),
+    "occasion_reminder:u1:e:e1:2026-12-14",
+  );
+  // A live run never asks: the database decides duplicates itself.
+  const queue = new FakeQueue();
+  asked.length = 0;
+  await queueDueOccasionReminders({ data, queue, now: at("2026-12-07T15:00:00Z"), existingKeys });
+  assert.equal(asked.length, 0);
+});
+
+test("controlled test: candidate selection keeps only allow-listed accounts; an unknown scope selects nobody", async () => {
+  const data = new FakeData();
+  data.users = [user("test1"), user("real1"), user("real2")];
+  for (const id of ["test1", "real1", "real2"]) {
+    data.data.set(id, { recipients: [{ id: `r-${id}`, name: "Sam", birthday: "1990-12-14" }], events: [] });
+  }
+  const now = at("2026-12-07T15:00:00Z");
+  const queue = new FakeQueue();
+  const scoped = await queueDueOccasionReminders({ data, queue, now, scope: { mode: "test_only", userIds: new Set(["test1"]) } });
+  assert.equal(scoped.queued, 1);
+  assert.equal(scoped.users_outside_test_scope, 2);
+  assert.deepEqual(queue.calls.map((call) => call.key), ["test1:birthday:r-test1:2026-12-14"]);
+  const nobody = await queueDueOccasionReminders({ data, queue: new FakeQueue(), now, scope: { mode: "unknown" } });
+  assert.equal(nobody.due ?? 0, 0);
+  assert.equal(nobody.users_outside_test_scope, 3);
+  const empty = await queueDueOccasionReminders({ data, queue: new FakeQueue(), now, scope: { mode: "test_only", userIds: new Set() } });
+  assert.equal(empty.due ?? 0, 0);
+  const everyone = await queueDueOccasionReminders({ data, queue: new FakeQueue(), now, scope: { mode: "all" } });
+  assert.equal(everyone.due, 3);
 });
 
 test("queueing: changing the lead time can't create a second reminder for the same occurrence", async () => {
@@ -453,6 +508,15 @@ class MiniStore implements NotificationStore {
   }
   async quotaState(): Promise<QuotaState> {
     return { usageOk: true, usageProblem: null, oursToday: 0, oursMonth: 0, inFlightToday: 0, inFlightMonth: 0, unconfirmedToday: 0, unconfirmedMonth: 0, dailyRemaining: 40, monthlyRemaining: 1500, remaining: 40 };
+  }
+  scope: DeliveryScope = { mode: "all" };
+  /** The secret the deliveries were queued with (the worker's config uses the same one). */
+  queuedWithSecret = "s".repeat(40);
+  async unsubscribeTokenHash(deliveryId: string) {
+    return hashUnsubscribeToken(createUnsubscribeToken(this.queuedWithSecret, deliveryId));
+  }
+  async deliveryScope() {
+    return this.scope;
   }
   async controls() {
     return this.controlsValue as never;

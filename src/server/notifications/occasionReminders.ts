@@ -38,7 +38,7 @@ import {
 import { isReminderLeadDays, type ReminderLeadDays } from "../../lib/notificationPreferences";
 import { normalizeTimeZone } from "../../lib/timezone";
 import type { NotificationEmailContent } from "./emailLayout";
-import type { Claim } from "./store";
+import type { Claim, DeliveryScope } from "./store";
 import { createUnsubscribeToken, hashUnsubscribeToken, UNSUBSCRIBE_TOKEN_TTL_DAYS } from "./unsubscribeToken";
 import type { Composer } from "./worker";
 import { localDate, zonedTimeToUtc } from "./zonedTime";
@@ -298,7 +298,7 @@ export interface OccasionReminderQueue {
     userId: string;
     source: OccasionSource;
     window: ReminderWindow;
-  }): Promise<"queued" | "duplicate" | "not_opted_in" | "source_not_found" | "recently_reminded">;
+  }): Promise<"queued" | "duplicate" | "not_opted_in" | "source_not_found" | "recently_reminded" | "not_in_test_scope">;
 }
 
 export class SupabaseOccasionReminderQueue implements OccasionReminderQueue {
@@ -325,32 +325,61 @@ export class SupabaseOccasionReminderQueue implements OccasionReminderQueue {
       p_unsubscribe_expires_at: unsubscribeExpires.toISOString(),
     });
     if (error) fail("enqueue", error);
-    return data as "queued" | "duplicate" | "not_opted_in" | "source_not_found" | "recently_reminded";
+    return data as "queued" | "duplicate" | "not_opted_in" | "source_not_found" | "recently_reminded" | "not_in_test_scope";
   }
 }
 
 /**
+ * The ledger key for one occasion's reminder. Must match notification_enqueue_occasion_reminder's
+ * `v_key` (migration 20261208120000); dry runs use it to report reminders that are already queued.
+ */
+export function occasionReminderDedupeKey(userId: string, source: Pick<OccasionSource, "sourceType" | "sourceId">, occurrenceDate: string) {
+  return `occasion_reminder:${userId}:${source.sourceType === "birthday" ? "b" : "e"}:${source.sourceId}:${occurrenceDate}`;
+}
+
+/** Read-only: which of these ledger keys already exist (for dry-run reporting). */
+export async function existingDeliveryKeys(db: SupabaseClient, keys: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const batch of chunks(keys, ID_CHUNK)) {
+    const { data, error } = await db.from("notification_deliveries").select("dedupe_key").in("dedupe_key", batch);
+    if (error) fail("existingDeliveryKeys", error);
+    for (const row of (data ?? []) as { dedupe_key: string }[]) found.add(row.dedupe_key);
+  }
+  return found;
+}
+
+/**
  * Finds every reminder due now and (unless `queue` is null, as in dry runs) queues it.
- * Returns counts only.
+ * Returns counts only. In a dry run, `existingKeys` (read-only) splits `due` into reminders already
+ * in the ledger and ones a live run would try to queue.
  */
 export async function queueDueOccasionReminders(options: {
   data: OccasionData;
   queue: OccasionReminderQueue | null;
   now: Date;
+  existingKeys?: (keys: string[]) => Promise<Set<string>>;
+  /** Controlled-test scope (candidate selection). The database checks it again when queueing. */
+  scope?: DeliveryScope;
 }): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   const bump = (key: string, by = 1) => {
     counts[key] = (counts[key] ?? 0) + by;
   };
 
-  const users = (await options.data.optedInUsers()).filter((user) => user.consenting);
-  bump("users_opted_in", users.length);
+  const consenting = (await options.data.optedInUsers()).filter((user) => user.consenting);
+  bump("users_opted_in", consenting.length);
+  const scope = options.scope;
+  const users = !scope || scope.mode === "all"
+    ? consenting
+    : consenting.filter((user) => scope.mode === "test_only" && scope.userIds.has(user.userId));
+  if (users.length < consenting.length) bump("users_outside_test_scope", consenting.length - users.length);
   const withZone = users.filter((user) => {
     if (user.timeZone) return true;
     bump("users_without_timezone");
     return false;
   });
 
+  const previewKeys: string[] = [];
   for (const batch of chunks(withZone, ID_CHUNK)) {
     const occasions = await options.data.occasions(batch.map((user) => user.userId));
     for (const user of batch) {
@@ -367,10 +396,19 @@ export async function queueDueOccasionReminders(options: {
           continue;
         }
         bump("due");
-        if (!options.queue) continue;
+        if (!options.queue) {
+          previewKeys.push(occasionReminderDedupeKey(user.userId, source, evaluation.window.occurrenceDate));
+          continue;
+        }
         bump(await options.queue.enqueue({ userId: user.userId, source, window: evaluation.window }));
       }
     }
+  }
+  if (!options.queue && options.existingKeys && previewKeys.length) {
+    const existing = await options.existingKeys(previewKeys);
+    const already = previewKeys.filter((key) => existing.has(key)).length;
+    bump("due_already_queued", already);
+    bump("due_not_yet_queued", previewKeys.length - already);
   }
   return counts;
 }
