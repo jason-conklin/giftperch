@@ -16,6 +16,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
 import { APP_GOLD_ACTION } from "@/components/ui/appActionStyles";
 import { useSupabaseSession } from "@/lib/hooks/useSupabaseSession";
 import { getDefaultUsHolidaysForYear } from "@/lib/holidays";
+import { localIsoDate, localNoon, nextOccurrence, occasionSources } from "@/lib/occasions/occurrences";
 import { PerchPalLoader } from "@/components/perchpal/PerchPalLoader";
 import { GettingStartedCard } from "@/components/dashboard/GettingStartedCard";
 import { RotatingImageStack } from "@/components/dashboard/RotatingImageStack";
@@ -48,8 +49,10 @@ type RecipientSummary = {
 type RecipientEventRow = {
   id: string;
   label: string | null;
+  event_type: string | null;
   event_date: string | null;
   recipient_id: string | null;
+  occurs_every_year: boolean | null;
 };
 
 type AiInteraction = {
@@ -75,26 +78,6 @@ type OccasionType =
   | "newyears"
   | "thanksgiving"
   | "halloween";
-
-const parseDateOnly = (value: string | null | undefined): Date | null => {
-  if (!value) return null;
-  const [yearText, monthText, dayText] = value.split("-");
-  const year = Number(yearText);
-  const month = Number(monthText) - 1;
-  const day = Number(dayText);
-  if (
-    !Number.isInteger(year) ||
-    !Number.isInteger(month) ||
-    !Number.isInteger(day) ||
-    month < 0 ||
-    month > 11 ||
-    day < 1 ||
-    day > 31
-  ) {
-    return null;
-  }
-  return new Date(year, month, day);
-};
 
 const formatFullDate = (date: Date) =>
   date.toLocaleDateString(undefined, {
@@ -271,7 +254,7 @@ export function DashboardHighlights() {
         if (recipientList.length) {
           const { data: eventRows, error: eventError } = await supabase
             .from("recipient_events")
-            .select("id, label, event_date, recipient_id")
+            .select("id, label, event_type, event_date, recipient_id, occurs_every_year")
             .in(
               "recipient_id",
               recipientList.map((recipient) => recipient.id),
@@ -304,31 +287,21 @@ export function DashboardHighlights() {
     today.setHours(0, 0, 0, 0);
     const upcoming: UpcomingEvent[] = [];
 
-    recipients.forEach((recipient) => {
-      const birthday = parseDateOnly(recipient.birthday);
-      if (!birthday) return;
-      const nextBirthday = new Date(
-        today.getFullYear(),
-        birthday.getMonth(),
-        birthday.getDate(),
-      );
-      if (nextBirthday < today) {
-        nextBirthday.setFullYear(nextBirthday.getFullYear() + 1);
-      }
+    // Shared occurrence rules: annual events recur, 29 February falls on the 28th in other years,
+    // and a birthday entered twice appears once.
+    const todayIso = localIsoDate(today);
+    occasionSources(recipients, events).forEach((source) => {
+      const next = nextOccurrence(source, todayIso);
+      if (!next) return;
+      const date = localNoon(next);
+      date.setHours(0, 0, 0, 0);
       upcoming.push({
-        id: `birthday-${recipient.id}`,
-        date: nextBirthday,
-        label: `${recipient.name}'s birthday`,
-      });
-    });
-
-    events.forEach((event) => {
-      const eventDate = parseDateOnly(event.event_date);
-      if (!eventDate || eventDate < today) return;
-      upcoming.push({
-        id: event.id,
-        date: eventDate,
-        label: event.label ?? "Upcoming occasion",
+        id: source.sourceType === "birthday" ? `birthday-${source.sourceId}` : source.sourceId,
+        date,
+        label:
+          source.sourceType === "birthday"
+            ? `${source.recipientName}'s birthday`
+            : source.label ?? "Upcoming occasion",
       });
     });
 

@@ -9,6 +9,7 @@ import {
   type OccasionEvent,
 } from "@/components/occasions/OccasionsCalendar";
 import { getDefaultUsHolidaysForYear } from "@/lib/holidays";
+import { occasionSources, occurrenceInYear } from "@/lib/occasions/occurrences";
 import Link from "next/link";
 import { PerchPalFlyingAvatar } from "@/components/perchpal/PerchPalLoader";
 
@@ -334,65 +335,62 @@ export function OccasionsManager() {
       holidays.forEach((h) => mapped.push(h));
     });
 
-    recipients.forEach((recipient) => {
-      if (!recipient.birthday) return;
-      const parts = recipient.birthday.split("-");
-      if (parts.length < 3) return;
-      const month = Number(parts[1]);
-      const day = Number(parts[2]);
-      if (!month || !day) return;
+    // Shared occurrence rules (src/lib/occasions/occurrences.ts), the same ones reminder emails
+    // use: annual events recur, 29 February falls on the 28th in other years, and a birthday
+    // entered twice appears once.
+    const occasionById = new Map(occasions.map((occasion) => [occasion.id, occasion]));
+    const sources = occasionSources(
+      recipients,
+      occasions.map((occasion) => ({
+        id: occasion.id,
+        recipient_id: occasion.recipient_id ?? null,
+        label: occasion.label,
+        event_type: occasion.event_type,
+        event_date: occasion.event_date,
+        occurs_every_year: occasion.occurs_every_year ?? null,
+      })),
+    );
 
-      years.forEach((year) => {
-        mapped.push({
-          id: `birthday-${recipient.id}-${year}`,
-          date: makeLocalIso(year, month, day),
-          title: `${recipient.name}'s birthday`,
-          type: "birthday",
-          recipientName: recipient.name,
-          iconKey: "icon-occasion-birthday.png",
-        });
-      });
-    });
-
-    occasions.forEach((occasion) => {
-      if (!occasion.event_date) return;
+    sources.forEach((source) => {
+      const occasion = source.sourceType === "event" ? occasionById.get(source.sourceId) : undefined;
       const normalizedType: OccasionEvent["type"] =
-        occasion.event_type === "anniversary"
+        source.sourceType === "birthday"
+          ? "birthday"
+          : occasion?.event_type === "anniversary"
           ? "anniversary"
-          : occasion.event_type === "holiday"
+          : occasion?.event_type === "holiday"
           ? "holiday"
-          : occasion.event_type === "birthday"
+          : occasion?.event_type === "birthday"
           ? "birthday"
           : "custom";
+      const recipientName =
+        source.sourceType === "birthday"
+          ? source.recipientName
+          : occasion?.recipient?.name ?? source.recipientName ?? undefined;
 
-      const baseDate = parseDateSafe(occasion.event_date);
-      if (!baseDate) return;
-
-      const baseMonth = baseDate.getMonth() + 1;
-      const baseDay = baseDate.getDate();
-      const baseYear = baseDate.getFullYear();
-
-      if (occasion.occurs_every_year) {
-        years.forEach((year) => {
-          mapped.push({
-            id: `occasion-${occasion.id}-${year}`,
-            date: makeLocalIso(year, baseMonth, baseDay),
-            title: occasion.label ?? "Upcoming occasion",
-            type: normalizedType,
-            recipientName: occasion.recipient?.name ?? undefined,
-            iconKey: occasion.icon_key ?? null,
-          });
-        });
-      } else {
+      const yearsToShow = source.annual ? years : [source.base.year];
+      yearsToShow.forEach((year) => {
+        const iso = occurrenceInYear(source, year);
+        if (!iso) return;
+        const [y, m, d] = iso.split("-").map(Number);
         mapped.push({
-          id: `occasion-${occasion.id}`,
-          date: makeLocalIso(baseYear, baseMonth, baseDay),
-          title: occasion.label ?? "Upcoming occasion",
+          id:
+            source.sourceType === "birthday"
+              ? `birthday-${source.sourceId}-${year}`
+              : source.annual
+              ? `occasion-${source.sourceId}-${year}`
+              : `occasion-${source.sourceId}`,
+          date: makeLocalIso(y, m, d),
+          title:
+            source.sourceType === "birthday"
+              ? `${source.recipientName}'s birthday`
+              : occasion?.label ?? "Upcoming occasion",
           type: normalizedType,
-          recipientName: occasion.recipient?.name ?? undefined,
-          iconKey: occasion.icon_key ?? null,
+          recipientName,
+          iconKey:
+            source.sourceType === "birthday" ? "icon-occasion-birthday.png" : occasion?.icon_key ?? null,
         });
-      }
+      });
     });
 
     return mapped.sort(

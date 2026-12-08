@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { localIsoDate, nextOccurrence, occasionLabel, occasionSources } from "./occasions/occurrences";
 
 export type OverviewRecipient = {
   id: string;
@@ -29,57 +30,22 @@ export type NextRecipientOccasion = {
 };
 export type RecipientSort = "newest" | "updated" | "name" | "occasion";
 
-// Same local-calendar recurrence as Occasions: birthdays and explicitly annual
-// events recur; one-off past dates do not. Global holidays aren't recipient dates.
+// Upcoming occasions per recipient, from the shared occurrence rules (src/lib/occasions/occurrences.ts):
+// birthdays and explicitly annual events recur, one-off past dates don't, and the same occasion
+// entered twice appears once. "Today" is the browser's local day. Global holidays aren't recipient dates.
 export function recipientOccasions(
   recipients: ReadonlyArray<OverviewRecipient>,
   events: ReadonlyArray<RecipientOccasion>,
   now = new Date(),
 ): NextRecipientOccasion[] {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const ids = new Set(recipients.map((recipient) => recipient.id));
+  const today = localIsoDate(now);
   const result: NextRecipientOccasion[] = [];
-  const add = (
-    recipientId: string,
-    raw: string | null,
-    label: string,
-    annual: boolean,
-  ) => {
-    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return;
-    const [year, month, day] = raw.split("-").map(Number);
-    const original = new Date(year, month - 1, day);
-    if (
-      original.getFullYear() !== year ||
-      original.getMonth() !== month - 1 ||
-      original.getDate() !== day
-    )
-      return;
-    const date = new Date(annual ? today.getFullYear() : year, month - 1, day);
-    if (annual && date < today) date.setFullYear(date.getFullYear() + 1);
-    if (date < today) return;
-    if (
-      !result.some(
-        (item) =>
-          item.recipientId === recipientId &&
-          item.date.getTime() === date.getTime() &&
-          item.label.toLowerCase() === label.toLowerCase(),
-      )
-    ) {
-      result.push({ recipientId, date, label });
+  for (const source of occasionSources(recipients, events)) {
+    const next = nextOccurrence(source, today);
+    if (next) {
+      const [year, month, day] = next.split("-").map(Number);
+      result.push({ recipientId: source.recipientId, date: new Date(year, month - 1, day), label: occasionLabel(source) });
     }
-  };
-  for (const recipient of recipients)
-    add(recipient.id, recipient.birthday, "Birthday", true);
-  for (const event of events) {
-    if (ids.has(event.recipient_id))
-      add(
-        event.recipient_id,
-        event.event_date,
-        event.event_type === "birthday"
-          ? "Birthday"
-          : event.label?.trim() || "Occasion",
-        Boolean(event.occurs_every_year),
-      );
   }
   return result.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
