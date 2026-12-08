@@ -1,0 +1,119 @@
+# Occasion reminder emails (GiftPerch's only optional email).
+#
+# Every run is a DRY RUN unless the `notifications` environment variable NOTIFICATIONS_LIVE_ENABLED
+# is exactly "true". A dry run gets no sending key and no unsubscribe secret, so it cannot send,
+# and it writes nothing unless "record_run" is ticked (one counts-only row in notification_runs).
+#
+# Even a live run sends nothing unless the database switches in notification_controls
+# (sending_enabled, occasion_reminders_enabled) are on and each person has opted in. Those switches
+# stay authoritative: no workflow input or variable can override them, the quota ceilings or the
+# per-person consent checks, which all run inside the database.
+#
+# The repository is public, so run logs are public: the worker's raw output goes to a temporary
+# file and only a counts-and-codes summary is printed (scripts/notification-run-summary.mjs).
+#
+# Setup: phase-4-scheduling-report.md (outside the repo), "Secrets and environment".
+name: Send occasion reminders
+
+on:
+  schedule:
+    # Hourly, off the top of the hour (GitHub delays runs most at :00). Reminders target 09:00 local
+    # time, so an hourly run reaches every timezone, including :30 and :45 offsets, within the hour.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry_run (default, cannot send) or live (refused unless NOTIFICATIONS_LIVE_ENABLED is true)"
+        type: choice
+        options: [dry_run, live]
+        default: dry_run
+      record_run:
+        description: "Dry run only: also record a counts-only row in notification_runs"
+        type: boolean
+        default: false
+
+# One run at a time across schedules and manual dispatches. A queued run waits; it is never cancelled
+# mid-send. (The database's quota lock and claims are the real guard; this just avoids overlap.)
+concurrency:
+  group: send-notifications
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  reminders:
+    # Never on forks, never from a branch other than main (the environment also allows main only).
+    if: github.repository == 'jason-conklin/giftperch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: notifications
+    steps:
+      - name: Choose mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_MODE: ${{ inputs.mode }}
+          LIVE_ENABLED: ${{ vars.NOTIFICATIONS_LIVE_ENABLED }}
+        run: |
+          mode=dry_run
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$REQUESTED_MODE" = "live" ]; then
+            if [ "$LIVE_ENABLED" != "true" ]; then
+              echo "::error::Live run requested, but NOTIFICATIONS_LIVE_ENABLED is not true. Nothing ran."
+              exit 1
+            fi
+            mode=live
+          elif [ "$EVENT_NAME" = "schedule" ] && [ "$LIVE_ENABLED" = "true" ]; then
+            mode=live
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Mode: $mode"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # No secrets in this step: dependencies install from the lockfile before any credential is present.
+      - run: npm ci
+
+      - name: Dry run (cannot send)
+        if: steps.mode.outputs.mode == 'dry_run'
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY }}
+          # Optional: read-only use (GET /usage). Without it the dry run still reports everything else.
+          NOTIFICATIONS_RESEND_USAGE_API_KEY: ${{ secrets.NOTIFICATIONS_RESEND_USAGE_API_KEY }}
+          RECORD_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.record_run == true }}
+        run: |
+          args=(--kind=occasion_reminder)
+          if [ "$RECORD_RUN" = "true" ]; then args+=(--record-run); fi
+          npm run --silent notifications:run -- "${args[@]}" > "$RUNNER_TEMP/notifications.jsonl" 2>&1
+
+      - name: Live run
+        if: steps.mode.outputs.mode == 'live'
+        env:
+          NOTIFICATIONS_MODE: live
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY }}
+          NOTIFICATIONS_RESEND_API_KEY: ${{ secrets.NOTIFICATIONS_RESEND_API_KEY }}
+          NOTIFICATIONS_RESEND_USAGE_API_KEY: ${{ secrets.NOTIFICATIONS_RESEND_USAGE_API_KEY }}
+          NOTIFICATION_UNSUBSCRIBE_SECRET: ${{ secrets.NOTIFICATION_UNSUBSCRIBE_SECRET }}
+          PROJECT_REF: ${{ vars.NOTIFICATIONS_SUPABASE_PROJECT_REF }}
+        run: |
+          npm run --silent notifications:run -- --live --kind=occasion_reminder \
+            --confirm-project-ref="$PROJECT_REF" > "$RUNNER_TEMP/notifications.jsonl" 2>&1
+
+      - name: Summary (counts only)
+        if: always() && steps.mode.outputs.mode != ''
+        run: |
+          node scripts/notification-run-summary.mjs "$RUNNER_TEMP/notifications.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/notifications.jsonl"
